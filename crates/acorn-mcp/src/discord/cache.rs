@@ -7,6 +7,7 @@ use jiff::Timestamp;
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::discord::channel_types::DM;
 use crate::discord::client::Client;
 use crate::discord::format::{Channel, Names, User, is_thread};
 use crate::discord::snowflake::compare_snowflakes;
@@ -217,10 +218,13 @@ pub fn get_channel(client: &Client, id: &str) -> Result<Option<Channel>> {
 	Ok(get_channels(client, [id])?.remove(id))
 }
 
+fn private_rows(client: &Client) -> Result<Vec<(String, Value)>> {
+	select(client, "channels", UNDER, &under(NO_GUILD))
+}
+
 /// lists the user's DMs and group DMs, most recently active first.
 pub fn get_private_channels(client: &Client) -> Result<Vec<Channel>> {
-	let bounds = under(NO_GUILD);
-	let mut channels: Vec<Channel> = select(client, "channels", UNDER, &bounds)?
+	let mut channels: Vec<Channel> = private_rows(client)?
 		.into_iter()
 		.map(|(k, v)| to_channel(&k, v))
 		.collect::<Result<_>>()?;
@@ -230,6 +234,30 @@ pub fn get_private_channels(client: &Client) -> Result<Vec<Channel>> {
 		compare_snowflakes(kb, ka)
 	});
 	Ok(channels)
+}
+
+/// finds a channel by ID, or the DM with a user by their ID; errors for a user with no DM.
+pub fn get_channel_or_dm(client: &Client, id: &str) -> Result<Option<Channel>> {
+	if let Some(channel) = get_channel(client, id)? {
+		return Ok(Some(channel));
+	}
+	let is_dm_with = |v: &Value| {
+		v.get("type").and_then(Value::as_u64) == Some(DM)
+			&& v.get("recipient_ids")
+				.and_then(Value::as_array)
+				.is_some_and(|ids| ids == &[id])
+	};
+	if let Some((k, v)) = private_rows(client)?.into_iter().find(|(_, v)| is_dm_with(v)) {
+		return to_channel(&k, v).map(Some);
+	}
+	if let Some((_, v)) = select(client, "users", "k = ?", &[pad(id)])?.pop() {
+		let user: User = serde_json::from_value(v)?;
+		bail!(
+			"{id} is the user @{}, who you have no DM with; list_channels lists your DMs",
+			user.username
+		);
+	}
+	Ok(None)
 }
 
 /// reads who the user is.

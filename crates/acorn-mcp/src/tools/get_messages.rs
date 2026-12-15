@@ -2,7 +2,7 @@ use anyhow::bail;
 use serde_json::{Value, json};
 
 use crate::discord::api::discord_get;
-use crate::discord::cache::{get_channel, load_author_flags, load_names, require_guild};
+use crate::discord::cache::{get_channel, get_channel_or_dm, load_author_flags, load_names, require_guild};
 use crate::discord::channel_types::is_forum_type;
 use crate::discord::client::Client;
 use crate::discord::format::{NameContext, channel_name, format_message, is_thread};
@@ -25,7 +25,7 @@ pub fn register(registry: &mut ToolRegistry<Client>) {
 		json!({
 			"type": "object",
 			"properties": {
-				"channelId": snowflake_schema("Channel, thread or DM channel ID"),
+				"channelId": snowflake_schema("Channel, thread or DM channel ID, or a user ID for the DM with them"),
 				"before": snowflake_schema("Return messages before this message ID"),
 				"after": snowflake_schema("Return messages after this message ID"),
 				"around": snowflake_schema("Return messages around this message ID, including it"),
@@ -33,7 +33,7 @@ pub fn register(registry: &mut ToolRegistry<Client>) {
 			"required": ["channelId"],
 		}),
 		|args, client, _| {
-			let channel_id = args.req_snowflake("channelId")?;
+			let requested_id = args.req_snowflake("channelId")?;
 			let before = args.opt_snowflake("before")?;
 			let after = args.opt_snowflake("after")?;
 			let mut around = args.opt_snowflake("around")?;
@@ -44,7 +44,8 @@ pub fn register(registry: &mut ToolRegistry<Client>) {
 				bail!("Pass at most one of before, after and around");
 			}
 
-			let channel = get_channel(client, channel_id)?;
+			let channel = get_channel_or_dm(client, requested_id)?;
+			let channel_id = channel.as_ref().map_or(requested_id, |c| c.id.as_str());
 			let parent = match channel.as_ref().and_then(|c| c.parent_id.as_deref()) {
 				Some(parent_id) => get_channel(client, parent_id)?,
 				None => None,
@@ -76,7 +77,14 @@ pub fn register(registry: &mut ToolRegistry<Client>) {
 				params.push(("around", v.to_owned()));
 			}
 
-			let mut messages: Vec<Value> = discord_get(client, &format!("/channels/{channel_id}/messages"), &params)?;
+			let mut messages: Vec<Value> = discord_get(client, &format!("/channels/{channel_id}/messages"), &params)
+				.map_err(|err| match &channel {
+					// e.g. a user Phoenix hasn't seen, or a typo
+					None => err.context(format!(
+						"{channel_id} isn't a channel Discord has loaded; use list_channels"
+					)),
+					Some(_) => err,
+				})?;
 			messages.reverse();
 
 			let flags = load_author_flags(client, &messages)?;
@@ -84,6 +92,8 @@ pub fn register(registry: &mut ToolRegistry<Client>) {
 			let names = load_names(client, guild_id, &messages, ctx_channels, [])?;
 
 			let mut where_str = match &channel {
+				// a user's ID led here, so show the DM's own ID
+				Some(ch) if ch.id != requested_id => format!("{} ({channel_id})", channel_name(ch, &names)),
 				Some(ch) => channel_name(ch, &names),
 				None => format!("channel {channel_id}"),
 			};

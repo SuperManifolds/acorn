@@ -308,6 +308,15 @@ assert.match(pastEnd.text, /Page 3 is past the last page of 1 result; the last p
 const threads = await read('list_threads', { channelId: seed.FORUM });
 assert.match(threads, new RegExp(`\\(${seed.POST}\\), 1 reply,`), "a post's opening message isn't a reply");
 
+// a user's ID stands for the DM with them
+assert.match(await read('get_messages', { channelId: seed.ALICE }), new RegExp(`^@\\S+ \\(${seed.DM}\\): `));
+const noDm = await call('get_messages', { channelId: seed.CAROL });
+assert.ok(noDm.isError);
+assert.match(noDm.text, /is the user @carol, who you have no DM with/);
+const unknown = await call('get_messages', { channelId: '1234' });
+assert.ok(unknown.isError);
+assert.match(unknown.text, /^1234 isn't a channel Discord has loaded; use list_channels: .*Unknown Channel/);
+
 const alice = await read('get_user', { userId: seed.ALICE, guildId: seed.GUILD });
 assert.match(alice, /@alice/);
 assert.match(alice, /^in Aviary:\n {2}nickname: Ali$/m);

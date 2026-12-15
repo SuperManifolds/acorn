@@ -4,7 +4,7 @@ use anyhow::{Result, bail};
 use serde_json::{Value, json};
 
 use crate::discord::api::discord_search;
-use crate::discord::cache::{get_channel, get_channels, get_me, load_author_flags, load_names, require_guild};
+use crate::discord::cache::{get_channel_or_dm, get_channels, get_me, load_author_flags, load_names, require_guild};
 use crate::discord::client::Client;
 use crate::discord::format::{NameContext, channel_name, format_message};
 use crate::discord::snowflake::timestamp_to_snowflake;
@@ -43,7 +43,7 @@ pub fn register(registry: &mut ToolRegistry<Client>) {
 			"type": "object",
 			"properties": {
 				"guildId": snowflake_schema("Server to search"),
-				"channelId": snowflake_schema("Channel, thread or DM to search; narrows a server search"),
+				"channelId": snowflake_schema("Channel, thread or DM to search, or a user ID for the DM with them; narrows a server search"),
 				"content": {
 					"type": "string",
 					"description": "Words to match in the message text",
@@ -260,7 +260,7 @@ fn resolve_scope(client: &Client, guild_id: Option<&str>, channel_id: Option<&st
 		});
 	};
 
-	let Some(channel) = get_channel(client, channel_id)? else {
+	let Some(channel) = get_channel_or_dm(client, channel_id)? else {
 		bail!("Unknown channel {channel_id}; use list_channels");
 	};
 	if let Some(gid) = guild_id
@@ -270,7 +270,7 @@ fn resolve_scope(client: &Client, guild_id: Option<&str>, channel_id: Option<&st
 	}
 	let Some(ch_guild_id) = channel.guild_id else {
 		return Ok(SearchScope {
-			path: format!("/channels/{channel_id}/messages/search"),
+			path: format!("/channels/{}/messages/search", channel.id),
 			guild_id: None,
 			channel_id: None,
 		});
@@ -279,6 +279,6 @@ fn resolve_scope(client: &Client, guild_id: Option<&str>, channel_id: Option<&st
 	Ok(SearchScope {
 		path: format!("/guilds/{ch_guild_id}/messages/search"),
 		guild_id: Some(ch_guild_id),
-		channel_id: Some(channel_id.to_owned()),
+		channel_id: Some(channel.id),
 	})
 }

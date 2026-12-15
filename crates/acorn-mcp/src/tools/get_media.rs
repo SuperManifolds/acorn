@@ -2,7 +2,7 @@ use anyhow::bail;
 use serde_json::{Value, json};
 
 use crate::discord::api::discord_get;
-use crate::discord::cache::{get_channel, load_names};
+use crate::discord::cache::{get_channel_or_dm, load_names};
 use crate::discord::client::Client;
 use crate::discord::format::{channel_name, format_attachment, is_image_attachment, is_video_attachment};
 use crate::discord::media::{MediaContent, MediaKind, PendingBlock, resolve_media};
@@ -32,14 +32,16 @@ pub fn register(registry: &mut ToolRegistry<Client>) {
 		json!({
 			"type": "object",
 			"properties": {
-				"channelId": snowflake_schema("Channel, thread or DM channel ID"),
+				"channelId": snowflake_schema("Channel, thread or DM channel ID, or a user ID for the DM with them"),
 				"messageId": snowflake_schema("Message ID"),
 			},
 			"required": ["channelId", "messageId"],
 		}),
 		|args, client, _| {
-			let channel_id = args.req_snowflake("channelId")?;
+			let requested_id = args.req_snowflake("channelId")?;
 			let message_id = args.req_snowflake("messageId")?;
+			let channel = get_channel_or_dm(client, requested_id)?;
+			let channel_id = channel.as_ref().map_or(requested_id, |c| c.id.as_str());
 
 			// the API signs attachment URLs anew on every read, so they don't need refreshing
 			let body: Vec<Value> = discord_get(
@@ -60,7 +62,6 @@ pub fn register(registry: &mut ToolRegistry<Client>) {
 				bail!("Message {message_id} has no media");
 			}
 
-			let channel = get_channel(client, channel_id)?;
 			let where_str = match &channel {
 				Some(ch) => {
 					let names = load_names(client, None, &[], [ch], [])?;
