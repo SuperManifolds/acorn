@@ -296,6 +296,9 @@ assert.match(media.text, /foreign.*failed: expected a Discord CDN URL/);
 const search = await read('search_messages', { guildId: seed.GUILD, content: 'hello' });
 assert.match(search, /^1 result/);
 assert.ok(search.includes(seed.id(9001)));
+const pastEnd = await call('search_messages', { guildId: seed.GUILD, content: 'hello', page: 3 });
+assert.ok(pastEnd.isError);
+assert.match(pastEnd.text, /Page 3 is past the last page of 1 result; the last page is 1/);
 
 const threads = await read('list_threads', { channelId: seed.FORUM });
 assert.match(threads, new RegExp(`\\(${seed.POST}\\), 1 reply,`), "a post's opening message isn't a reply");

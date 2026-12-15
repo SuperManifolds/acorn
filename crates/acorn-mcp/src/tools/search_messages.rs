@@ -169,6 +169,15 @@ pub fn register(registry: &mut ToolRegistry<Client>) {
 				})
 				.collect();
 
+			let total_results = body.get("total_results").and_then(Value::as_u64).unwrap_or(0);
+			if hits.is_empty() && total_results > 0 && offset as u64 >= total_results {
+				let last_page = total_results.div_ceil(PAGE_SIZE as u64).min(MAX_PAGE as u64);
+				bail!(
+					"Page {page} is past the last page of {}; the last page is {last_page}",
+					pluralize(total_results, "result")
+				);
+			}
+
 			let flags = load_author_flags(client, &hits)?;
 			let hit_channel_ids: Vec<&str> = hits
 				.iter()
@@ -190,7 +199,6 @@ pub fn register(registry: &mut ToolRegistry<Client>) {
 				}
 			}
 
-			let total_results = body.get("total_results").and_then(Value::as_u64).unwrap_or(0);
 			let shown = if hits.is_empty() {
 				String::new()
 			} else {
