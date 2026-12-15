@@ -8,7 +8,7 @@ use std::process::ExitCode;
 use acorn_platform::{Channel, LIBRARY_NAME, env_path, home_dir};
 use anyhow::{Context, Result, bail};
 
-use super::{InstallState, UntrackedProcess, parse_build_version};
+use super::{InstallState, UntrackedProcess, format_shell_arg, installed_builds_in};
 use crate::library;
 use desktop::{Dirs, InstallOutcome, UninstallOutcome};
 
@@ -85,7 +85,7 @@ pub fn print_env() -> Result<ExitCode> {
 	let lib = library
 		.to_str()
 		.with_context(|| format!("non-UTF-8 library path: {}", library.display()))?;
-	let shell_preload = desktop::format_shell_arg(&format!("LD_PRELOAD={lib}"));
+	let shell_preload = format_shell_arg(&format!("LD_PRELOAD={lib}"));
 	let desktop_preload = desktop::format_exec_arg(&format!("LD_PRELOAD={lib}"));
 
 	println!("LD_PRELOAD={lib}");
@@ -113,20 +113,7 @@ pub fn installed_builds(channel: Channel) -> Result<Vec<PathBuf>> {
 		.or_else(|| Some(home_dir()?.join(".config")))
 		.context("no home folder")?;
 	let dir = config.join(channel.config_dir_name());
-	let Ok(entries) = fs::read_dir(dir) else {
-		return Ok(Vec::new());
-	};
-	let mut builds: Vec<(Vec<u32>, PathBuf)> = entries
-		.flatten()
-		.filter_map(|entry| {
-			let name = entry.file_name().into_string().ok()?;
-			let version = parse_build_version(&name)?;
-			let executable = entry.path().join("bin/discord-phoenix");
-			executable.is_file().then_some((version, executable))
-		})
-		.collect();
-	builds.sort_unstable();
-	Ok(builds.into_iter().map(|(_, executable)| executable).collect())
+	Ok(installed_builds_in(&dir, Path::new("bin/discord-phoenix")))
 }
 
 pub fn library_search_paths() -> Vec<PathBuf> {

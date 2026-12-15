@@ -1,8 +1,8 @@
 //! CLI and stdio MCP server entry point for acorn.
 
 #[cfg_attr(
-	not(target_os = "linux"),
-	expect(dead_code, reason = "only Linux install/env locates the library today")
+	not(any(target_os = "linux", target_os = "macos")),
+	expect(dead_code, reason = "only Linux and macOS install/env locate the library today")
 )]
 mod library;
 mod platform;

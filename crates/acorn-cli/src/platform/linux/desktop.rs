@@ -226,18 +226,6 @@ pub fn format_exec_arg(value: &str) -> String {
 	quoted
 }
 
-/// formats a shell argument safely for display in `acorn env`.
-pub fn format_shell_arg(value: &str) -> String {
-	let safe = !value.is_empty()
-		&& value
-			.bytes()
-			.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'.' | b'-' | b'_' | b':' | b'='));
-	if safe {
-		return value.to_owned();
-	}
-	format!("'{}'", value.replace('\'', "'\\''"))
-}
-
 fn find_desktop_exec(content: &str) -> Option<&str> {
 	let mut in_desktop_entry = false;
 	for line in content.lines() {
