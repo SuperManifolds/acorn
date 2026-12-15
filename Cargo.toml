@@ -11,6 +11,7 @@ publish = false
 [workspace.dependencies]
 acorn-locate = { path = "crates/acorn-locate" }
 acorn-mcp = { path = "crates/acorn-mcp" }
+acorn-platform = { path = "crates/acorn-platform" }
 
 anyhow = "1"
 base64 = "0.23"

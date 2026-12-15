@@ -102,8 +102,9 @@ impl Instances {
 		let processes = self.processes();
 		if processes.is_empty() {
 			bail!(
-				"Discord isn't running with acorn (looked in {}). Launch Discord with libacorn.so preloaded (e.g. via `acorn install`), then try again.",
-				self.dir.display()
+				"Discord isn't running with acorn (looked in {}). Launch Discord with {} preloaded (e.g. via `acorn install`), then try again.",
+				self.dir.display(),
+				acorn_platform::LIBRARY_NAME,
 			);
 		}
 

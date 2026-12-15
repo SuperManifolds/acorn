@@ -184,7 +184,11 @@ impl Connection {
 					if let Ok(mut pending) = self.inner.pending.lock() {
 						pending.remove(&id);
 					}
-					bail!("timed out waiting for libacorn.so after {}s", limit.as_secs());
+					bail!(
+						"timed out waiting for {} after {}s",
+						acorn_platform::LIBRARY_NAME,
+						limit.as_secs()
+					);
 				}
 				Err(mpsc::RecvTimeoutError::Disconnected) => bail!("{CLOSED_ERROR}"),
 			},

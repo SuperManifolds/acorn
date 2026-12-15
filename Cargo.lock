@@ -36,16 +36,24 @@ dependencies = [
 name = "acorn-mcp"
 version = "0.1.1"
 dependencies = [
+ "acorn-platform",
  "anyhow",
  "base64",
  "jiff",
- "libc",
  "rusqlite",
  "serde",
  "serde_json",
  "sha2",
  "ureq",
  "url",
+]
+
+[[package]]
+name = "acorn-platform"
+version = "0.1.1"
+dependencies = [
+ "anyhow",
+ "libc",
 ]
 
 [[package]]

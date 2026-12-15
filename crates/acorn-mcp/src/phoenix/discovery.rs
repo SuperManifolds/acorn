@@ -1,7 +1,6 @@
-//! discovers running Phoenix processes with `libacorn.so` loaded from acorn's runtime folder.
+//! discovers running Phoenix processes with acorn loaded from acorn's runtime folder.
 
 use std::fs;
-use std::io;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
@@ -18,26 +17,9 @@ pub struct Metadata {
 	pub channel: Option<String>,
 }
 
-/// resolves `$ACORN_RUNTIME_DIR`, `$XDG_RUNTIME_DIR/acorn`, or `/tmp/acorn-<uid>`.
-/// must match `runtime_dir` in `crates/acorn-loader/src/server.rs`.
+/// resolves acorn's runtime directory.
 pub fn runtime_dir() -> PathBuf {
-	let set = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
-	// SAFETY: `getuid` has no preconditions
-	let uid = unsafe { libc::getuid() };
-	set("ACORN_RUNTIME_DIR")
-		.or_else(|| Some(set("XDG_RUNTIME_DIR")?.join("acorn")))
-		.unwrap_or_else(|| PathBuf::from(format!("/tmp/acorn-{uid}")))
-}
-
-fn is_alive(pid: u32) -> bool {
-	let Ok(pid) = libc::pid_t::try_from(pid) else {
-		return false;
-	};
-	// SAFETY: signal 0 only checks process existence
-	if unsafe { libc::kill(pid, 0) } == 0 {
-		return true;
-	}
-	io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+	acorn_platform::runtime_dir()
 }
 
 /// removes a process's socket and metadata, ignoring failures.
@@ -68,7 +50,7 @@ pub fn list_processes(dir: &Path) -> Vec<Metadata> {
 		let Ok(metadata) = serde_json::from_slice::<Metadata>(&bytes) else {
 			continue;
 		};
-		if is_alive(metadata.pid) {
+		if acorn_platform::is_process_alive(metadata.pid) {
 			found.push(metadata);
 		} else {
 			remove_files(dir, metadata.pid);

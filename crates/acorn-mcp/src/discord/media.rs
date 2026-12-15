@@ -2,6 +2,7 @@
 
 use std::fs::{self, DirBuilder, File};
 use std::io::{self, Read};
+#[cfg(unix)]
 use std::os::unix::fs::DirBuilderExt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -108,7 +109,10 @@ fn ensure_media_dir() -> Result<PathBuf> {
 			.map(|d| d.as_nanos())
 			.unwrap_or(0);
 		let candidate = base.join(format!("acorn-mcp-{pid}-{nanos:x}-{attempt}"));
-		match DirBuilder::new().mode(0o700).create(&candidate) {
+		let mut builder = DirBuilder::new();
+		#[cfg(unix)]
+		builder.mode(0o700);
+		match builder.create(&candidate) {
 			Ok(()) => {
 				*guard = Some(candidate.clone());
 				return Ok(candidate);
