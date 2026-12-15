@@ -298,7 +298,7 @@ assert.match(search, /^1 result/);
 assert.ok(search.includes(seed.id(9001)));
 
 const threads = await read('list_threads', { channelId: seed.FORUM });
-assert.match(threads, new RegExp(`\\(${seed.POST}\\)`));
+assert.match(threads, new RegExp(`\\(${seed.POST}\\), 1 reply,`), "a post's opening message isn't a reply");
 
 const alice = await read('get_user', { userId: seed.ALICE, guildId: seed.GUILD });
 assert.match(alice, /@alice/);

@@ -5,12 +5,12 @@ use serde_json::{Value, json};
 
 use crate::discord::api::discord_get;
 use crate::discord::cache::{READ_MESSAGE_HISTORY, get_channel, load_names, load_permissions, require_guild};
-use crate::discord::channel_types::{ANNOUNCEMENT, FORUM, MEDIA, PRIVATE_THREAD, TEXT};
+use crate::discord::channel_types::{ANNOUNCEMENT, FORUM, MEDIA, PRIVATE_THREAD, TEXT, is_forum_type};
 use crate::discord::client::Client;
-use crate::discord::format::{NameContext, Names, User, channel_name, format_date, format_user};
+use crate::discord::format::{Channel, NameContext, Names, User, channel_name, format_date, format_user};
 use crate::discord::snowflake::snowflake_to_timestamp;
 use crate::mcp::ToolAnnotations;
-use crate::text::pluralize;
+use crate::text::{pluralize, pluralize_as};
 use crate::tool::ToolRegistry;
 use crate::tools::snowflake_schema;
 
@@ -102,7 +102,7 @@ pub fn register(registry: &mut ToolRegistry<Client>) {
 				channel_name(&channel, &names)
 			)];
 			for thread in threads {
-				lines.push(thread_line(thread, guild_id, &names, &tag_names)?);
+				lines.push(thread_line(thread, &channel, &names, &tag_names)?);
 			}
 			if threads.is_empty() {
 				lines.push("none".into());
@@ -116,13 +116,19 @@ pub fn register(registry: &mut ToolRegistry<Client>) {
 	);
 }
 
-fn thread_line(thread: &Value, guild_id: &str, names: &Names, tag_names: &HashMap<&str, &str>) -> Result<String> {
+fn thread_line(thread: &Value, parent: &Channel, names: &Names, tag_names: &HashMap<&str, &str>) -> Result<String> {
 	let id = thread.get("id").and_then(Value::as_str).unwrap_or_default();
 	let name = thread.get("name").and_then(Value::as_str).unwrap_or_default();
+	let guild_id = parent.guild_id.as_deref().unwrap_or_default();
 
 	let mut details = Vec::new();
 	if let Some(count) = thread.get("message_count").and_then(Value::as_u64) {
-		details.push(pluralize(count, "message"));
+		// the count leaves out a post's opening message
+		details.push(if is_forum_type(parent.kind) {
+			pluralize_as(count, "reply", "replies")
+		} else {
+			pluralize(count, "message")
+		});
 	}
 	let last_id = thread.get("last_message_id").and_then(Value::as_str).unwrap_or(id);
 	details.push(format!(

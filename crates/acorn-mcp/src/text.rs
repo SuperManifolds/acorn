@@ -45,10 +45,15 @@ pub fn indent(s: &str, prefix: &str) -> String {
 
 /// formats `count` with `singular`, appending `s` for any count other than 1.
 pub fn pluralize<N: Display + TryInto<u64> + Copy>(count: N, singular: &str) -> String {
+	pluralize_as(count, singular, &format!("{singular}s"))
+}
+
+/// formats `count` with `singular`, or with `plural` for any count other than 1.
+pub fn pluralize_as<N: Display + TryInto<u64> + Copy>(count: N, singular: &str, plural: &str) -> String {
 	if count.try_into().ok() == Some(1) {
 		format!("1 {singular}")
 	} else {
-		format!("{count} {singular}s")
+		format!("{count} {plural}")
 	}
 }
 
@@ -80,5 +85,7 @@ mod tests {
 		assert_eq!(pluralize(0usize, "server"), "0 servers");
 		assert_eq!(pluralize(1usize, "server"), "1 server");
 		assert_eq!(pluralize(3usize, "server"), "3 servers");
+		assert_eq!(pluralize_as(1usize, "reply", "replies"), "1 reply");
+		assert_eq!(pluralize_as(2usize, "reply", "replies"), "2 replies");
 	}
 }

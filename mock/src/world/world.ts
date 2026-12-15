@@ -775,7 +775,8 @@ export class World {
 		all.push(message);
 		all.sort((a, b) => byAge(a.id, b.id));
 		channel.last_message_id = all.at(-1)!.id;
-		if (isThread(channel)) {
+		// Discord leaves a post's opening message, which has the post's ID, out of the counts
+		if (isThread(channel) && message.id !== channel.id) {
 			channel.message_count = (channel.message_count as number) + 1;
 			channel.total_message_sent = (channel.total_message_sent as number) + 1;
 		}
