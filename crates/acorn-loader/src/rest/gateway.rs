@@ -22,8 +22,6 @@ pub struct Identified {
 	pub properties: Map<String, Value>,
 }
 
-type StartSend = unsafe extern "C-unwind" fn(usize, usize, usize, usize, usize, usize) -> usize;
-
 static START_SEND: AtomicUsize = AtomicUsize::new(0);
 
 // words read from `WsMessage` (observed 4 words: tag + `String`)
@@ -57,18 +55,14 @@ pub fn install(gateway: &Gateway, base: usize) -> Result<()> {
 	unsafe { memory::swap_pointers(&swaps) }
 }
 
-unsafe extern "C-unwind" fn start_send(out: usize, sink: usize, item: usize, a: usize, b: usize, c: usize) -> usize {
+extern "C" fn observe_and_target(item: usize) -> usize {
 	let _ = panic::catch_unwind(|| observe(item));
-	// SAFETY: passes on the caller's arguments
-	unsafe { original_start_send()(out, sink, item, a, b, c) }
+	let target = START_SEND.load(Ordering::Acquire);
+	assert!(target != 0);
+	target
 }
 
-fn original_start_send() -> StartSend {
-	let start_send = START_SEND.load(Ordering::Acquire);
-	assert!(start_send != 0);
-	// SAFETY: set before any pointer is replaced
-	unsafe { std::mem::transmute::<usize, StartSend>(start_send) }
-}
+crate::abi::sret_hook!(start_send, observe_and_target);
 
 fn observe(item: usize) {
 	let Some(words) = memory::read_words(item, ITEM_WORDS) else {

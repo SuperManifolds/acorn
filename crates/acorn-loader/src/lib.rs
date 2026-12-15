@@ -1,5 +1,6 @@
 //! `libacorn`: preloaded into Phoenix to observe accounts and proxy GET requests.
 
+mod abi;
 mod accounts;
 mod log;
 mod memory;
@@ -16,8 +17,8 @@ use anyhow::{Context, Result};
 
 // runs from the OS-specific library constructor before Phoenix's `main`
 #[cfg_attr(
-	not(target_os = "linux"),
-	expect(dead_code, reason = "only Linux installs a library constructor today")
+	not(any(target_os = "linux", target_os = "macos")),
+	expect(dead_code, reason = "only Linux and macOS install a library constructor today")
 )]
 pub(crate) extern "C" fn init() {
 	// SAFETY: called during library init before Phoenix spawns threads
@@ -55,8 +56,8 @@ static RUNNING: Once = Once::new();
 
 /// marks Phoenix as running (called from the OS event-loop hook) and installs deferred vtable hooks.
 #[cfg_attr(
-	not(target_os = "linux"),
-	expect(dead_code, reason = "only Linux hooks the event loop today")
+	not(any(target_os = "linux", target_os = "macos")),
+	expect(dead_code, reason = "only Linux and macOS hook the event loop today")
 )]
 pub(crate) fn now_running() {
 	if !RUNNING.is_completed() {

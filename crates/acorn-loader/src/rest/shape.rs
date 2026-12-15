@@ -322,6 +322,7 @@ impl Shape {
 			.collect();
 		let unknown = (0..WORDS).find(|at| {
 			!known.iter().any(|field| field.contains(at))
+				&& !shape.is_header_map_word(*at)
 				&& samples.iter().all(|sample| !matches!(sample.kinds[*at], Kind::Other))
 		});
 		if let Some(at) = unknown {

@@ -1,12 +1,12 @@
 use std::cell::OnceCell;
 use std::ffi::{c_int, c_void};
-use std::io;
 use std::mem::MaybeUninit;
 use std::ops::Range;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, ensure};
+/// maximum upward rounding between a requested allocation size and glibc's chunk usable size.
+pub const MALLOC_SLACK: usize = 64;
 
 /// copies `len` bytes from `addr` via `process_vm_readv`, returning `None` if unreadable.
 pub fn read_memory(addr: usize, len: usize) -> Option<Vec<u8>> {
@@ -68,39 +68,6 @@ fn read_mappings() -> Vec<Mapping> {
 /// returns whether `addr` falls in an executable mapping of any loaded object.
 pub fn is_executable(addr: usize) -> bool {
 	mapping_is(addr, |mapping| mapping.is_executable)
-}
-
-/// makes the read-only data pages covering `addrs` temporarily writable while running `write`, then restores `PROT_READ`.
-///
-/// # Safety
-///
-/// caller must serialize concurrent page protection changes and ensure every address in `addrs` lies in readable
-/// relocated read-only data.
-pub unsafe fn with_writable(addrs: &[usize], write: impl FnOnce()) -> Result<()> {
-	// SAFETY: sysconf only reads
-	let page = usize::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) })?;
-	let (first, last) = (
-		addrs.iter().copied().min().context("nothing to change")?,
-		addrs
-			.iter()
-			.map(|addr| addr + size_of::<usize>())
-			.max()
-			.context("nothing to change")?,
-	);
-	let start = first / page * page;
-	let protect = |protection| {
-		// SAFETY: caller vouches that the range is mapped read-only data
-		let status = unsafe { libc::mprotect(start as *mut _, last - start, protection) };
-		ensure!(
-			status == 0,
-			"can't change memory protection: {}",
-			io::Error::last_os_error()
-		);
-		Ok(())
-	};
-	protect(libc::PROT_READ | libc::PROT_WRITE)?;
-	write();
-	protect(libc::PROT_READ)
 }
 
 // load base and virtual address ranges of Phoenix's main executable

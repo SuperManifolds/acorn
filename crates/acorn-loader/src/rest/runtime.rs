@@ -130,8 +130,8 @@ pub fn cancel(id: u32) {
 
 /// advances all signalled tasks; tokio parks only one thread in the event loop at a time, so this runs uncontended.
 #[cfg_attr(
-	not(target_os = "linux"),
-	expect(dead_code, reason = "only Linux hooks the event loop today")
+	not(any(target_os = "linux", target_os = "macos")),
+	expect(dead_code, reason = "only Linux and macOS hook the event loop today")
 )]
 pub(crate) fn poll_tasks() {
 	if !matches!(CHECKED.get(), Some(Ok(()))) {
@@ -229,8 +229,6 @@ struct Owned(Future);
 
 impl Owned {
 	fn poll(&self, signal: &Arc<Signal>) -> Poll {
-		type Function = unsafe extern "C-unwind" fn(*mut usize, usize, *mut Context<'_>) -> usize;
-
 		let waker = Arc::new(OnePoll(signal.clone()));
 		let mut result = Box::new([UNTOUCHED; RESULT_WORDS]);
 		{
@@ -241,7 +239,7 @@ impl Owned {
 			unsafe {
 				let slot = self.0.vtable + vtable::POLL * 8;
 				let poll = original_of(slot).unwrap_or_else(|| (slot as *const usize).read());
-				std::mem::transmute::<usize, Function>(poll)(result.as_mut_ptr(), self.0.data, &raw mut context);
+				crate::abi::call_poll(poll, result.as_mut_ptr(), self.0.data, &raw mut context);
 			}
 		}
 		Poll {
@@ -416,7 +414,9 @@ pub fn observe(future: Future) {
 	}));
 }
 
-unsafe extern "C-unwind" fn first_poll(result: usize, future: usize, context: usize) -> usize {
+crate::abi::sret_hook!(first_poll, check_first_poll_and_target);
+
+extern "C" fn check_first_poll_and_target(context: usize) -> usize {
 	let &(slot, poll) = FIRST_POLL.get().expect("set before this can be called");
 	if CHECKED.get().is_none() {
 		let _ = panic::catch_unwind(|| {
@@ -430,12 +430,7 @@ unsafe extern "C-unwind" fn first_poll(result: usize, future: usize, context: us
 			finish_check(types::check_context(context));
 		});
 	}
-	// SAFETY: passes on the caller's arguments
-	unsafe {
-		std::mem::transmute::<usize, unsafe extern "C-unwind" fn(usize, usize, usize) -> usize>(poll)(
-			result, future, context,
-		)
-	}
+	poll
 }
 
 fn finish_check(result: Result<()>) {

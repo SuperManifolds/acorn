@@ -3,7 +3,10 @@
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 
+#[cfg(not(unix))]
 use anyhow::{Result, bail};
+
+pub const MALLOC_SLACK: usize = 0;
 
 /// # Safety
 ///
@@ -27,6 +30,7 @@ pub fn is_executable(_addr: usize) -> bool {
 /// # Safety
 ///
 /// see the platform contract in [`super`].
+#[cfg(not(unix))]
 pub unsafe fn with_writable(_addrs: &[usize], _write: impl FnOnce()) -> Result<()> {
 	bail!("acorn's loader isn't supported on this OS yet")
 }

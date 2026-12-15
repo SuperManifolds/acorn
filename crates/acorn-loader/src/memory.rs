@@ -102,7 +102,8 @@ pub fn is_own_stack(addr: usize) -> bool {
 	platform::is_own_stack(addr)
 }
 
-/// reads the usable allocation size for a heap pointer `addr`, or `None` if unrecognized.
-pub fn malloc_size(addr: usize) -> Option<usize> {
+/// returns whether `addr` is an active system `malloc` allocation large enough for `size` (within OS rounding slack).
+pub fn is_malloced(addr: usize, size: usize) -> bool {
 	platform::malloc_size(addr)
+		.is_some_and(|usable| (size..=size.saturating_add(platform::MALLOC_SLACK)).contains(&usable))
 }

@@ -69,10 +69,10 @@ pub fn is_bytes(words: &[usize]) -> bool {
 }
 
 fn is_malloced(addr: usize, size: usize) -> bool {
-	memory::malloc_size(addr).is_some_and(|usable| (size..size + 64).contains(&usable))
+	memory::is_malloced(addr, size)
 }
 
-/// verifies `Bytes` and `String` layouts and confirms Phoenix's `allocations` (`(ptr, size)`) come from glibc `malloc`.
+/// verifies `Bytes` and `String` layouts and confirms Phoenix's `allocations` (`(ptr, size)`) come from system `malloc`.
 pub fn check(allocations: &[(usize, usize)]) -> Result<()> {
 	let text: &'static [u8] = b"bytes";
 	let own = look::<_, BYTES_WORDS>(&Bytes::from_static(text));

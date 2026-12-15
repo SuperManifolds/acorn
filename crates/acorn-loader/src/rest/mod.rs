@@ -27,8 +27,8 @@ use gateway::Identified;
 use headers::{Header, List};
 use runtime::Future;
 #[cfg_attr(
-	not(target_os = "linux"),
-	expect(unused_imports, reason = "only Linux hooks the event loop today")
+	not(any(target_os = "linux", target_os = "macos")),
+	expect(unused_imports, reason = "only Linux and macOS hook the event loop today")
 )]
 pub(crate) use runtime::poll_tasks;
 use shape::{Sample, Shape};

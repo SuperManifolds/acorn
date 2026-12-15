@@ -39,7 +39,7 @@ pub struct About {
 }
 
 static ABOUT: OnceLock<About> = OnceLock::new();
-static FILES: OnceLock<(PathBuf, PathBuf)> = OnceLock::new();
+static FILES: OnceLock<(u32, PathBuf, PathBuf)> = OnceLock::new();
 // earliest instant each account may send its next request
 static NEXT_SEND: Mutex<Option<HashMap<u64, Instant>>> = Mutex::new(None);
 
@@ -55,7 +55,7 @@ pub fn start(about: About) -> Result<()> {
 	let _ = fs::remove_file(&metadata);
 	let listener = UnixListener::bind(&socket).with_context(|| format!("can't listen on {}", socket.display()))?;
 	fs::set_permissions(&socket, fs::Permissions::from_mode(0o600))?;
-	let _ = FILES.set((socket.clone(), metadata.clone()));
+	let _ = FILES.set((pid, socket.clone(), metadata.clone()));
 	// SAFETY: `remove_files` can run at any time
 	unsafe { libc::atexit(remove_files) };
 
@@ -109,7 +109,9 @@ fn write_metadata(path: &Path, socket: &Path) -> Result<()> {
 }
 
 extern "C" fn remove_files() {
-	if let Some((socket, metadata)) = FILES.get() {
+	if let Some((pid, socket, metadata)) = FILES.get()
+		&& std::process::id() == *pid
+	{
 		let _ = fs::remove_file(socket);
 		let _ = fs::remove_file(metadata);
 	}
