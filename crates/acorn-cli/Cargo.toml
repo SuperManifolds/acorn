@@ -13,6 +13,7 @@ path = "src/main.rs"
 [dependencies]
 acorn-locate.workspace = true
 acorn-mcp.workspace = true
+acorn-platform.workspace = true
 anyhow.workspace = true
 
 [package.metadata.release]

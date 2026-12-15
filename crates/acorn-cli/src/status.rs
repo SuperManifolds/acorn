@@ -1,16 +1,14 @@
-//! checks whether a running Discord Phoenix instance has `libacorn.so` loaded and ready.
+//! checks whether a running Discord Phoenix instance has acorn loaded and ready.
 
-use std::env;
-use std::ffi::OsStr;
-use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use acorn_mcp::{AccountStatus, Status};
+use acorn_platform::{Channel, LIBRARY_NAME, log_path};
 use anyhow::{Context, Result, bail};
 
-use crate::desktop::{self, Channel, Dirs};
+use crate::platform::{self, InstallState, UntrackedProcess};
 
 const STATUS_USAGE: &str = "\
 usage: acorn status [options]
@@ -23,23 +21,6 @@ options:
                     or /tmp/acorn-<uid>)
   -h, --help        show this help
 ";
-
-/// a running `discord-phoenix` process found in `/proc` without an active socket in the runtime folder.
-#[derive(Clone, Debug, Eq, PartialEq)]
-struct UntrackedProcess {
-	pid: u32,
-	channel: Option<Channel>,
-	phoenix: Option<String>,
-	library_loaded: bool,
-}
-
-/// `.desktop` override state used for actionable hints when no working instance is running.
-#[derive(Default)]
-struct DesktopState {
-	installed: Vec<PathBuf>,
-	missing_libs: Vec<(PathBuf, PathBuf)>,
-	installed_channels: Vec<Channel>,
-}
 
 /// parses options and executes `acorn status`.
 pub fn run(args: &[String]) -> Result<ExitCode> {
@@ -85,14 +66,14 @@ pub fn run(args: &[String]) -> Result<ExitCode> {
 	let untracked = if custom_dir {
 		Vec::new()
 	} else {
-		find_untracked_processes(Path::new("/proc"), &known_pids, channel)
+		platform::find_untracked_processes(&known_pids, channel)
 	};
-	let desktop_state = if custom_dir {
+	let install_state = if custom_dir {
 		None
 	} else {
-		Some(inspect_desktop(channel))
+		platform::inspect_install(channel)
 	};
-	let log_path = acorn_log_path();
+	let log = log_path();
 
 	let mut stdout = io::stdout().lock();
 	render(
@@ -100,9 +81,9 @@ pub fn run(args: &[String]) -> Result<ExitCode> {
 		&status,
 		&untracked,
 		channel,
-		desktop_state.as_ref(),
+		install_state.as_ref(),
 		env!("CARGO_PKG_VERSION"),
-		log_path.as_deref(),
+		log.as_deref(),
 	)
 }
 
@@ -111,7 +92,7 @@ fn render(
 	status: &Status,
 	untracked: &[UntrackedProcess],
 	channel: Option<Channel>,
-	desktop_state: Option<&DesktopState>,
+	install_state: Option<&InstallState>,
 	cli_version: &str,
 	log_path: Option<&Path>,
 ) -> Result<ExitCode> {
@@ -157,14 +138,14 @@ fn render(
 			if let Some(log) = log_path {
 				writeln!(
 					out,
-					"  FAIL  libacorn.so is loaded, but no socket found in {} (check {})",
+					"  FAIL  {LIBRARY_NAME} is loaded, but no socket found in {} (check {})",
 					status.dir.display(),
 					log.display()
 				)?;
 			} else {
 				writeln!(
 					out,
-					"  FAIL  libacorn.so is loaded, but no socket found in {}",
+					"  FAIL  {LIBRARY_NAME} is loaded, but no socket found in {}",
 					status.dir.display()
 				)?;
 			}
@@ -184,10 +165,10 @@ fn render(
 				"no running {target}instance with acorn loaded (looked in {})",
 				status.dir.display()
 			)?;
-			if let Some(desktop) = desktop_state {
-				write_missing_lib_warnings(out, desktop)?;
-				if desktop.missing_libs.is_empty() {
-					match desktop.installed.as_slice() {
+			if let Some(install) = install_state {
+				write_missing_lib_warnings(out, install)?;
+				if install.missing_libs.is_empty() {
+					match install.installed.as_slice() {
 						[entry] => {
 							writeln!(
 								out,
@@ -204,26 +185,27 @@ fn render(
 						entries => {
 							writeln!(
 								out,
-								"acorn is installed in {} .desktop entries; launch Discord to start it",
-								entries.len()
+								"acorn is installed in {} {}; launch Discord to start it",
+								entries.len(),
+								install.entry_kind
 							)?;
 						}
 					}
 				}
 			}
 		} else if status.processes.is_empty()
-			&& let Some(desktop) = desktop_state
+			&& let Some(install) = install_state
 		{
 			let has_unloaded = untracked.iter().any(|process| !process.library_loaded);
-			if !desktop.missing_libs.is_empty() || has_unloaded {
+			if !install.missing_libs.is_empty() || has_unloaded {
 				writeln!(out)?;
-				write_missing_lib_warnings(out, desktop)?;
-				if desktop.missing_libs.is_empty() && has_unloaded {
+				write_missing_lib_warnings(out, install)?;
+				if install.missing_libs.is_empty() && has_unloaded {
 					let installed_for_running = untracked.iter().any(|process| {
 						!process.library_loaded
 							&& match process.channel {
-								Some(ch) => desktop.installed_channels.contains(&ch),
-								None => !desktop.installed_channels.is_empty(),
+								Some(ch) => install.installed_channels.contains(&ch),
+								None => !install.installed_channels.is_empty(),
 							}
 					});
 					if installed_for_running {
@@ -253,8 +235,8 @@ fn write_accounts(out: &mut impl Write, accounts: &[AccountStatus]) -> Result<()
 	Ok(())
 }
 
-fn write_missing_lib_warnings(out: &mut impl Write, desktop: &DesktopState) -> Result<()> {
-	for (entry, lib) in &desktop.missing_libs {
+fn write_missing_lib_warnings(out: &mut impl Write, install: &InstallState) -> Result<()> {
+	for (entry, lib) in &install.missing_libs {
 		writeln!(
 			out,
 			"warning: {} points to missing {}; re-run `acorn install`",
@@ -285,131 +267,6 @@ fn format_account(account: &AccountStatus) -> String {
 	line
 }
 
-fn inspect_desktop(channel: Option<Channel>) -> DesktopState {
-	let Ok(dirs) = Dirs::from_env() else {
-		return DesktopState::default();
-	};
-	let channels: &[Channel] = match &channel {
-		Some(ch) => std::slice::from_ref(ch),
-		None => &Channel::ALL,
-	};
-	let mut state = DesktopState::default();
-	for &ch in channels {
-		let Some(lib) = desktop::installed_library(&dirs, ch) else {
-			continue;
-		};
-		let entry = dirs.user_entry(ch);
-		if lib.is_file() {
-			state.installed.push(entry);
-			state.installed_channels.push(ch);
-		} else {
-			state.missing_libs.push((entry, lib));
-		}
-	}
-	state
-}
-
-fn find_untracked_processes(proc_root: &Path, known_pids: &[u32], channel: Option<Channel>) -> Vec<UntrackedProcess> {
-	let Ok(entries) = fs::read_dir(proc_root) else {
-		return Vec::new();
-	};
-	let mut found = Vec::new();
-	for entry in entries.flatten() {
-		let Some(name) = entry.file_name().into_string().ok() else {
-			continue;
-		};
-		let Ok(pid) = name.parse::<u32>() else {
-			continue;
-		};
-		if known_pids.contains(&pid) {
-			continue;
-		}
-		let proc_dir = entry.path();
-		let Ok(exe) = fs::read_link(proc_dir.join("exe")) else {
-			continue;
-		};
-		let Some(exe_name) = exe.file_name().and_then(OsStr::to_str) else {
-			continue;
-		};
-		if exe_name.strip_suffix(" (deleted)").unwrap_or(exe_name) != "discord-phoenix" {
-			continue;
-		}
-		// skip Phoenix's transient self-update relaunch helper
-		if let Ok(cmdline) = fs::read(proc_dir.join("cmdline"))
-			&& cmdline
-				.split(|&byte| byte == 0)
-				.any(|arg| arg == b"--phoenix-linux-relaunch")
-		{
-			continue;
-		}
-		let (phoenix, detected_channel) = build_of(&exe);
-		if channel.is_some() && detected_channel != channel {
-			continue;
-		}
-		let library_loaded = fs::read_to_string(proc_dir.join("maps"))
-			.ok()
-			.is_some_and(|maps| maps_has_acorn(&maps));
-		found.push(UntrackedProcess {
-			pid,
-			channel: detected_channel,
-			phoenix,
-			library_loaded,
-		});
-	}
-	found.sort_by_key(|process| process.pid);
-	found
-}
-
-/// extracts `(version, channel)` from `<channel>/phoenix-<version>/bin/discord-phoenix`.
-fn build_of(exe: &Path) -> (Option<String>, Option<Channel>) {
-	let name = |nth: usize| exe.ancestors().nth(nth)?.file_name()?.to_str();
-	let version = name(2)
-		.and_then(|folder| folder.strip_prefix("phoenix-"))
-		.map(str::to_owned);
-	let channel = name(3).and_then(|folder| match folder.to_ascii_lowercase().as_str() {
-		"discord" => Some(Channel::Stable),
-		"discordptb" => Some(Channel::Ptb),
-		"discordcanary" => Some(Channel::Canary),
-		_ => None,
-	});
-	(version, channel)
-}
-
-fn maps_has_acorn(maps: &str) -> bool {
-	maps.lines().any(|line| {
-		// `/proc/<pid>/maps` has 5 fixed columns before the optional pathname
-		let mut rest = line;
-		for _ in 0..5 {
-			rest = rest.trim_start();
-			let Some(pos) = rest.find(|ch: char| ch.is_ascii_whitespace()) else {
-				return false;
-			};
-			rest = &rest[pos..];
-		}
-		let path = rest.trim();
-		let path = path.strip_suffix(" (deleted)").unwrap_or(path);
-		Path::new(path).file_name() == Some(OsStr::new("libacorn.so"))
-	})
-}
-
-fn acorn_log_path() -> Option<PathBuf> {
-	let home = env::var_os("ACORN_HOME")
-		.filter(|dir| !dir.is_empty())
-		.map(PathBuf::from)
-		.or_else(|| {
-			let config = env::var_os("XDG_CONFIG_HOME")
-				.filter(|dir| !dir.is_empty())
-				.map(PathBuf::from)
-				.or_else(|| {
-					env::var_os("HOME")
-						.filter(|dir| !dir.is_empty())
-						.map(|home| PathBuf::from(home).join(".config"))
-				})?;
-			Some(config.join("acorn"))
-		})?;
-	Some(home.join("acorn.log"))
-}
-
 #[cfg(test)]
 mod tests {
 	use super::*;
@@ -419,7 +276,7 @@ mod tests {
 		status: &Status,
 		untracked: &[UntrackedProcess],
 		channel: Option<Channel>,
-		desktop_state: Option<&DesktopState>,
+		install_state: Option<&InstallState>,
 		cli_version: &str,
 		log_path: Option<&Path>,
 	) -> (ExitCode, String) {
@@ -429,7 +286,7 @@ mod tests {
 			status,
 			untracked,
 			channel,
-			desktop_state,
+			install_state,
 			cli_version,
 			log_path,
 		)
@@ -566,19 +423,20 @@ canary 2.0.101605 (pid 1234, acorn 0.1.0)
 			phoenix: Some("2.0.101605".into()),
 			library_loaded: false,
 		}];
-		let installed = DesktopState {
+		let installed = InstallState {
 			installed: vec![PathBuf::from(
 				"/home/mary/.local/share/applications/discord-canary.desktop",
 			)],
 			missing_libs: Vec::new(),
 			installed_channels: vec![Channel::Canary],
+			entry_kind: ".desktop entries",
 		};
 		let (code, out) = render_to_string(&status, &untracked, None, Some(&installed), "0.1.0", None);
 		assert_eq!(code, ExitCode::FAILURE);
 		assert!(out.contains("off   running without acorn"));
 		assert!(out.contains("restart Discord to load acorn"));
 
-		let not_installed = DesktopState::default();
+		let not_installed = InstallState::default();
 		let (code, out) = render_to_string(&status, &untracked, None, Some(&not_installed), "0.1.0", None);
 		assert_eq!(code, ExitCode::FAILURE);
 		assert!(out.contains("run `acorn install` and restart Discord"));
@@ -600,42 +458,14 @@ canary 2.0.101605 (pid 1234, acorn 0.1.0)
 			&status,
 			&untracked,
 			None,
-			Some(&DesktopState::default()),
+			Some(&InstallState::default()),
 			"0.1.0",
 			Some(Path::new("/home/mary/.config/acorn/acorn.log")),
 		);
 		assert_eq!(code, ExitCode::FAILURE);
-		assert!(out.contains("FAIL  libacorn.so is loaded, but no socket found in /run/user/1000/acorn"));
+		assert!(out.contains(&format!(
+			"FAIL  {LIBRARY_NAME} is loaded, but no socket found in /run/user/1000/acorn"
+		)));
 		assert!(out.contains("check /home/mary/.config/acorn/acorn.log"));
-	}
-
-	#[test]
-	fn parses_proc_maps_for_libacorn() {
-		assert!(maps_has_acorn(
-			"7f0000-7f1000 r--p 00000000 00:25 123 /usr/lib/acorn/libacorn.so\n"
-		));
-		assert!(maps_has_acorn(
-			"7f0000-7f1000 r--p 00000000 00:25 123 /home/mary/my dir/libacorn.so (deleted)\n"
-		));
-		assert!(!maps_has_acorn(
-			"7f0000-7f1000 r--p 00000000 00:25 123 /usr/lib/libsunbird.so\n7f1000-7f2000 rw-p 00000000 00:00 0 [heap]\n"
-		));
-	}
-
-	#[test]
-	fn extracts_build_from_exe_path() {
-		assert_eq!(
-			build_of(Path::new(
-				"/home/mary/.config/discordcanary/phoenix-2.0.101605/bin/discord-phoenix"
-			)),
-			(Some("2.0.101605".into()), Some(Channel::Canary))
-		);
-		assert_eq!(
-			build_of(Path::new(
-				"/home/mary/.config/discord/phoenix-2.0.101321/bin/discord-phoenix (deleted)"
-			)),
-			(Some("2.0.101321".into()), Some(Channel::Stable))
-		);
-		assert_eq!(build_of(Path::new("/phoenix/bin/discord-phoenix")), (None, None));
 	}
 }

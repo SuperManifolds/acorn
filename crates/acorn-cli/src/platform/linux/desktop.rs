@@ -5,60 +5,24 @@ use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use acorn_platform::Channel;
 use anyhow::{Context, Result, bail};
 
 const LIBRARY_NAME: &str = "libacorn.so";
 
-/// a Discord release channel that ships a `.desktop` file on Linux.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Channel {
-	Stable,
-	Ptb,
-	Canary,
+pub fn desktop_file(channel: Channel) -> &'static str {
+	match channel {
+		Channel::Stable => "discord.desktop",
+		Channel::Ptb => "discord-ptb.desktop",
+		Channel::Canary => "discord-canary.desktop",
+	}
 }
 
-impl Channel {
-	pub const ALL: [Self; 3] = [Self::Stable, Self::Ptb, Self::Canary];
-
-	pub fn parse(name: &str) -> Result<Self> {
-		match name {
-			"stable" => Ok(Self::Stable),
-			"ptb" => Ok(Self::Ptb),
-			"canary" => Ok(Self::Canary),
-			_ => bail!("unknown channel `{name}` (expected stable, ptb, or canary)"),
-		}
-	}
-
-	pub fn as_str(self) -> &'static str {
-		match self {
-			Self::Stable => "stable",
-			Self::Ptb => "ptb",
-			Self::Canary => "canary",
-		}
-	}
-
-	pub fn desktop_file(self) -> &'static str {
-		match self {
-			Self::Stable => "discord.desktop",
-			Self::Ptb => "discord-ptb.desktop",
-			Self::Canary => "discord-canary.desktop",
-		}
-	}
-
-	pub fn config_dir_name(self) -> &'static str {
-		match self {
-			Self::Stable => "discord",
-			Self::Ptb => "discordptb",
-			Self::Canary => "discordcanary",
-		}
-	}
-
-	pub fn binary_name(self) -> &'static str {
-		match self {
-			Self::Stable => "discord",
-			Self::Ptb => "discord-ptb",
-			Self::Canary => "discord-canary",
-		}
+pub fn binary_name(channel: Channel) -> &'static str {
+	match channel {
+		Channel::Stable => "discord",
+		Channel::Ptb => "discord-ptb",
+		Channel::Canary => "discord-canary",
 	}
 }
 
@@ -86,15 +50,7 @@ pub struct Dirs {
 
 impl Dirs {
 	pub fn from_env() -> Result<Self> {
-		let user_data = env::var_os("XDG_DATA_HOME")
-			.filter(|dir| !dir.is_empty())
-			.map(PathBuf::from)
-			.or_else(|| {
-				env::var_os("HOME")
-					.filter(|dir| !dir.is_empty())
-					.map(|home| PathBuf::from(home).join(".local/share"))
-			})
-			.context("no home folder")?;
+		let user_data = super::xdg_data_home().context("no home folder")?;
 		let user_apps = user_data.join("applications");
 
 		let raw_system = env::var_os("XDG_DATA_DIRS").filter(|val| !val.is_empty());
@@ -112,13 +68,13 @@ impl Dirs {
 	}
 
 	pub fn user_entry(&self, channel: Channel) -> PathBuf {
-		self.user_apps.join(channel.desktop_file())
+		self.user_apps.join(desktop_file(channel))
 	}
 
 	pub fn system_entry(&self, channel: Channel) -> Option<PathBuf> {
 		self.system_apps
 			.iter()
-			.map(|dir| dir.join(channel.desktop_file()))
+			.map(|dir| dir.join(desktop_file(channel)))
 			.find(|path| path.is_file())
 	}
 
@@ -151,7 +107,7 @@ pub fn install(dirs: &Dirs, channel: Channel, library: &Path) -> Result<InstallO
 		user_path.clone()
 	} else {
 		dirs.system_entry(channel)
-			.with_context(|| format!("no {} found in system applications directories", channel.desktop_file()))?
+			.with_context(|| format!("no {} found in system applications directories", desktop_file(channel)))?
 	};
 
 	let original = fs::read_to_string(&source_path).with_context(|| format!("can't read {}", source_path.display()))?;

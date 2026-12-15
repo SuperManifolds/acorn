@@ -1,26 +1,29 @@
-//! configures Discord `.desktop` entries for `libacorn.so` and checks Phoenix builds.
+//! CLI and stdio MCP server entry point for acorn.
 
-mod desktop;
+#[cfg_attr(
+	not(target_os = "linux"),
+	expect(dead_code, reason = "only Linux install/env locates the library today")
+)]
 mod library;
+mod platform;
 mod status;
 
 use std::env;
 use std::io::{self, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use acorn_locate::Binary;
+use acorn_platform::Channel;
 use anyhow::{Context, Result, bail};
-
-use desktop::{Channel, Dirs, InstallOutcome, UninstallOutcome};
 
 const USAGE: &str = "\
 usage:
   acorn mcp [options]                     serve a read-only stdio MCP for Discord
-  acorn install [stable|ptb|canary...]    add libacorn.so to Discord .desktop overrides (default: all installed)
-  acorn uninstall [stable|ptb|canary...]  remove libacorn.so from Discord .desktop overrides (default: all overridden)
+  acorn install [stable|ptb|canary...]    configure Discord to load acorn (default: all installed)
+  acorn uninstall [stable|ptb|canary...]  remove acorn from Discord launch configuration (default: all configured)
   acorn status [options]                  check for running Discord instances with acorn loaded
-  acorn env                               print the LD_PRELOAD setting for manual setup
+  acorn env                               print the preload setting for manual setup
   acorn check [executable...]             test whether acorn can hook these builds (default: all installed)
 ";
 
@@ -42,10 +45,10 @@ fn main() -> Result<ExitCode> {
 	let args: Vec<String> = env::args().skip(1).collect();
 	match args.split_first() {
 		Some((command, rest)) if command == "mcp" => mcp(rest),
-		Some((command, rest)) if command == "install" => install(rest),
-		Some((command, rest)) if command == "uninstall" => uninstall(rest),
+		Some((command, rest)) if command == "install" => platform::install(rest),
+		Some((command, rest)) if command == "uninstall" => platform::uninstall(rest),
 		Some((command, rest)) if command == "status" => status::run(rest),
-		Some((command, [])) if command == "env" => print_env(),
+		Some((command, [])) if command == "env" => platform::print_env(),
 		Some((command, rest)) if command == "check" => check(rest),
 		Some((flag, [])) if matches!(flag.as_str(), "-h" | "--help" | "help") => {
 			io::stdout().write_all(USAGE.as_bytes())?;
@@ -98,99 +101,11 @@ fn mcp(args: &[String]) -> Result<ExitCode> {
 	Ok(ExitCode::SUCCESS)
 }
 
-fn install(args: &[String]) -> Result<ExitCode> {
-	let dirs = Dirs::from_env()?;
-	let library = library::locate()?;
-	let channels = if args.is_empty() {
-		let found = dirs.available_channels();
-		if found.is_empty() {
-			bail!("no Discord .desktop entries found; use `acorn env` for manual setup");
-		}
-		found
-	} else {
-		args.iter().map(|arg| Channel::parse(arg)).collect::<Result<Vec<_>>>()?
-	};
-
-	let mut changed = false;
-	for channel in channels {
-		match desktop::install(&dirs, channel, &library)? {
-			InstallOutcome::Installed(path) => {
-				println!("installed  {}", path.display());
-				changed = true;
-			}
-			InstallOutcome::Updated(path) => {
-				println!("updated    {}", path.display());
-				changed = true;
-			}
-			InstallOutcome::Unchanged(path) => {
-				println!("unchanged  {}", path.display());
-			}
-		}
-	}
-	if changed {
-		println!("restart Discord for changes to take effect");
-	}
-	Ok(ExitCode::SUCCESS)
-}
-
-fn uninstall(args: &[String]) -> Result<ExitCode> {
-	let dirs = Dirs::from_env()?;
-	let explicit = !args.is_empty();
-	let channels = if explicit {
-		args.iter().map(|arg| Channel::parse(arg)).collect::<Result<Vec<_>>>()?
-	} else {
-		dirs.overridden_channels()
-	};
-
-	let mut touched = false;
-	for channel in channels {
-		match desktop::uninstall(&dirs, channel)? {
-			UninstallOutcome::Removed(path) => {
-				println!("removed    {}", path.display());
-				touched = true;
-			}
-			UninstallOutcome::Updated(path) => {
-				println!("updated    {} (kept other changes)", path.display());
-				touched = true;
-			}
-			UninstallOutcome::Skipped(path) if explicit => {
-				println!("skipped    {} (acorn not present)", path.display());
-				touched = true;
-			}
-			UninstallOutcome::Skipped(_) => {}
-		}
-	}
-	if !touched {
-		println!("acorn is not installed in any Discord .desktop entry");
-	}
-	Ok(ExitCode::SUCCESS)
-}
-
-fn print_env() -> Result<ExitCode> {
-	let library = library::locate()?;
-	let lib = library
-		.to_str()
-		.with_context(|| format!("non-UTF-8 library path: {}", library.display()))?;
-	let shell_preload = desktop::format_shell_arg(&format!("LD_PRELOAD={lib}"));
-	let desktop_preload = desktop::format_exec_arg(&format!("LD_PRELOAD={lib}"));
-
-	println!("LD_PRELOAD={lib}");
-	println!();
-	println!("manual setup:");
-	println!("  shell:       {shell_preload} {}", Channel::Canary.binary_name());
-	println!(
-		"  .desktop:    Exec=env {desktop_preload} /usr/bin/{} --url -- %u",
-		Channel::Canary.binary_name()
-	);
-	println!("  with a mod:  LD_PRELOAD=/path/to/mod.so:{lib}");
-	Ok(ExitCode::SUCCESS)
-}
-
 fn check(args: &[String]) -> Result<ExitCode> {
 	let mut builds: Vec<_> = args.iter().map(PathBuf::from).collect();
 	if builds.is_empty() {
 		for channel in Channel::ALL {
-			builds.extend(installed(channel)?);
+			builds.extend(platform::installed_builds(channel)?);
 		}
 	}
 	if builds.is_empty() {
@@ -221,33 +136,4 @@ fn check(args: &[String]) -> Result<ExitCode> {
 		}
 	}
 	Ok(status)
-}
-
-/// returns installed `discord-phoenix` executables for `channel`, sorted oldest first.
-fn installed(channel: Channel) -> Result<Vec<PathBuf>> {
-	let config = env::var_os("XDG_CONFIG_HOME")
-		.filter(|dir| !dir.is_empty())
-		.map(PathBuf::from)
-		.or_else(|| Some(Path::new(&env::var_os("HOME")?).join(".config")))
-		.context("no home folder")?;
-	let dir = config.join(channel.config_dir_name());
-	let Ok(entries) = std::fs::read_dir(dir) else {
-		return Ok(Vec::new());
-	};
-	let mut builds: Vec<(Vec<u32>, PathBuf)> = entries
-		.flatten()
-		.filter_map(|entry| {
-			let name = entry.file_name().into_string().ok()?;
-			let version = name
-				.strip_prefix("phoenix-")?
-				.split('.')
-				.map(str::parse)
-				.collect::<Result<_, _>>()
-				.ok()?;
-			let executable = entry.path().join("bin/discord-phoenix");
-			executable.is_file().then_some((version, executable))
-		})
-		.collect();
-	builds.sort_unstable();
-	Ok(builds.into_iter().map(|(_, executable)| executable).collect())
 }
