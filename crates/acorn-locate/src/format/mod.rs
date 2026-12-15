@@ -1,6 +1,7 @@
-//! executable container parsers (ELF today; Mach-O and PE plug in here).
+//! executable container parsers (ELF and Mach-O today; PE plugs in here).
 
 mod elf;
+mod macho;
 
 use std::ops::Range;
 
@@ -27,7 +28,7 @@ pub(crate) fn parse(data: &[u8]) -> Result<Parsed> {
 		return elf::parse(data);
 	}
 	if is_macho(data) {
-		bail!("Mach-O executables aren't supported yet");
+		return macho::parse(data);
 	}
 	if data.starts_with(b"MZ") {
 		bail!("PE executables aren't supported yet");
@@ -50,4 +51,16 @@ fn is_macho(data: &[u8]) -> bool {
 			| [0xca, 0xfe, 0xba, 0xbf]
 			| [0xbf, 0xba, 0xfe, 0xca]
 	)
+}
+
+pub(super) fn u16_le(data: &[u8], at: usize) -> Option<u16> {
+	Some(u16::from_le_bytes(data.get(at..at + 2)?.try_into().ok()?))
+}
+
+pub(super) fn u32_le(data: &[u8], at: usize) -> Option<u32> {
+	Some(u32::from_le_bytes(data.get(at..at + 4)?.try_into().ok()?))
+}
+
+pub(super) fn u64_le(data: &[u8], at: usize) -> Option<u64> {
+	Some(u64::from_le_bytes(data.get(at..at + 8)?.try_into().ok()?))
 }

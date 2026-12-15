@@ -2,7 +2,7 @@ use std::ops::Range;
 
 use anyhow::{Context, Result, bail, ensure};
 
-use super::Parsed;
+use super::{Parsed, u16_le, u32_le, u64_le};
 use crate::arch::Arch;
 use crate::binary::{Segment, segment_bytes};
 
@@ -26,7 +26,7 @@ pub(crate) fn parse(data: &[u8]) -> Result<Parsed> {
 		data.starts_with(b"\x7fELF\x02\x01"),
 		"not a 64-bit little-endian ELF file"
 	);
-	ensure!(u16_at(data, 18) == Some(EM_X86_64), "not an x86-64 executable");
+	ensure!(u16_le(data, 18) == Some(EM_X86_64), "not an x86-64 executable");
 
 	let mut elf = ElfView {
 		data,
@@ -49,12 +49,12 @@ impl<'a> ElfView<'a> {
 	fn read_segments(&mut self) -> Result<(Range<usize>, usize)> {
 		// ELF64 header: e_phoff at 32, e_phnum at 56; each Elf64_Phdr is 56 bytes
 		let table = self.file_word(32).context("truncated")?;
-		let count = u16_at(self.data, 56).context("truncated")?;
+		let count = u16_le(self.data, 56).context("truncated")?;
 		let (mut dynamic, mut unwind) = (None, None);
 		for index in 0..usize::from(count) {
 			let at = table + index * 56;
-			let kind = u32_at(self.data, at).context("truncated")?;
-			let flags = u32_at(self.data, at + 4).context("truncated")?;
+			let kind = u32_le(self.data, at).context("truncated")?;
+			let flags = u32_le(self.data, at + 4).context("truncated")?;
 			let [offset, addr, _, file_size] =
 				[8, 16, 24, 32].map(|field| self.file_word(at + field).unwrap_or_default());
 			match kind {
@@ -94,8 +94,8 @@ impl<'a> ElfView<'a> {
 			.as_chunks::<24>()
 			.0
 			.iter()
-			.filter(|entry| word(*entry, 8) == Some(R_X86_64_RELATIVE))
-			.filter_map(|entry| Some((word(entry, 0)? as usize, word(entry, 16)? as usize)))
+			.filter(|entry| u64_le(*entry, 8) == Some(R_X86_64_RELATIVE))
+			.filter_map(|entry| Some((u64_le(entry, 0)? as usize, u64_le(entry, 16)? as usize)))
 			.collect();
 		pointers.sort_unstable();
 		ensure!(!pointers.is_empty(), "no pointers in the relocation table");
@@ -107,20 +107,20 @@ impl<'a> ElfView<'a> {
 		// version 1, DW_EH_PE_udata4 fde_count (0x03), DW_EH_PE_datarel | sdata4 table entries (0x3b)
 		let head = self.bytes(header, 12).context("truncated")?;
 		ensure!(head[0] == 1 && head[2..4] == [0x03, 0x3b], "unknown encoding");
-		let count = u32_at(head, 8).context("truncated")? as usize;
+		let count = u32_le(head, 8).context("truncated")? as usize;
 		let table = self.bytes(header + 12, count * 8).context("truncated")?;
 		let mut functions: Vec<_> = table
 			.as_chunks::<8>()
 			.0
 			.iter()
-			.filter_map(|entry| header.checked_add_signed(u32_at(entry, 0)?.cast_signed() as isize))
+			.filter_map(|entry| header.checked_add_signed(u32_le(entry, 0)?.cast_signed() as isize))
 			.collect();
 		functions.sort_unstable();
 		Ok(functions)
 	}
 
 	fn file_word(&self, at: usize) -> Option<usize> {
-		word(self.data, at).map(|word| word as usize)
+		u64_le(self.data, at).map(|word| word as usize)
 	}
 
 	fn bytes(&self, addr: usize, len: usize) -> Option<&'a [u8]> {
@@ -128,18 +128,6 @@ impl<'a> ElfView<'a> {
 	}
 
 	fn word(&self, addr: usize) -> Option<u64> {
-		word(self.bytes(addr, 8)?, 0)
+		u64_le(self.bytes(addr, 8)?, 0)
 	}
-}
-
-fn word(data: &[u8], at: usize) -> Option<u64> {
-	Some(u64::from_le_bytes(data.get(at..at + 8)?.try_into().ok()?))
-}
-
-fn u32_at(data: &[u8], at: usize) -> Option<u32> {
-	Some(u32::from_le_bytes(data.get(at..at + 4)?.try_into().ok()?))
-}
-
-fn u16_at(data: &[u8], at: usize) -> Option<u16> {
-	Some(u16::from_le_bytes(data.get(at..at + 2)?.try_into().ok()?))
 }
