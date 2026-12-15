@@ -22,7 +22,7 @@ use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::{accounts, log, rest};
+use crate::{accounts, log, platform, rest};
 
 const TIMEOUT: Duration = Duration::from_secs(60);
 // minimum interval between requests for the same account
@@ -62,7 +62,7 @@ pub fn start(about: About) -> Result<()> {
 	write_metadata(&metadata, &socket)?;
 	thread::Builder::new().name("acorn-server".into()).spawn(move || {
 		for stream in listener.incoming().flatten() {
-			if !is_own_user(&stream) {
+			if !platform::is_own_user(&stream) {
 				continue;
 			}
 			let _ = thread::Builder::new()
@@ -74,19 +74,10 @@ pub fn start(about: About) -> Result<()> {
 	Ok(())
 }
 
-/// returns the user-private runtime directory (`$ACORN_RUNTIME_DIR`, `$XDG_RUNTIME_DIR/acorn`, or `/tmp/acorn-<uid>`).
+/// creates and validates the user-private runtime directory.
 fn runtime_dir() -> Result<PathBuf> {
-	// SAFETY: `getuid` has no preconditions
-	let uid = unsafe { libc::getuid() };
-	// must match `runtime_dir` in `crates/acorn-mcp/src/phoenix/discovery.rs`
-	let set = |name: &str| {
-		std::env::var_os(name)
-			.filter(|value| !value.is_empty())
-			.map(PathBuf::from)
-	};
-	let dir = set("ACORN_RUNTIME_DIR")
-		.or_else(|| Some(set("XDG_RUNTIME_DIR")?.join("acorn")))
-		.unwrap_or_else(|| PathBuf::from(format!("/tmp/acorn-{uid}")));
+	let uid = acorn_platform::current_uid();
+	let dir = acorn_platform::runtime_dir();
 	fs::create_dir_all(&dir)?;
 	fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))?;
 	let found = fs::metadata(&dir)?;
@@ -122,25 +113,6 @@ extern "C" fn remove_files() {
 		let _ = fs::remove_file(socket);
 		let _ = fs::remove_file(metadata);
 	}
-}
-
-fn is_own_user(stream: &UnixStream) -> bool {
-	use std::os::fd::AsRawFd;
-
-	let mut credentials = libc::ucred { pid: 0, uid: 0, gid: 0 };
-	let mut len = size_of::<libc::ucred>() as libc::socklen_t;
-	// SAFETY: `credentials` is as long as `len` says
-	let status = unsafe {
-		libc::getsockopt(
-			stream.as_raw_fd(),
-			libc::SOL_SOCKET,
-			libc::SO_PEERCRED,
-			(&raw mut credentials).cast(),
-			&raw mut len,
-		)
-	};
-	// SAFETY: no requirements
-	status == 0 && credentials.uid == unsafe { libc::getuid() }
 }
 
 #[derive(Deserialize)]

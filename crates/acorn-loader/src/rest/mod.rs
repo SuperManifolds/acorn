@@ -26,6 +26,11 @@ use crate::{accounts, log};
 use gateway::Identified;
 use headers::{Header, List};
 use runtime::Future;
+#[cfg_attr(
+	not(target_os = "linux"),
+	expect(unused_imports, reason = "only Linux hooks the event loop today")
+)]
+pub(crate) use runtime::poll_tasks;
 use shape::{Sample, Shape};
 
 /// maximum buffered response body size.
@@ -95,10 +100,10 @@ static REPLIES: Mutex<Option<HashMap<u32, SyncSender<Result<Answer>>>>> = Mutex:
 static LOCATING: Mutex<Option<JoinHandle<Result<Located>>>> = Mutex::new(None);
 // original `ReqwestTransport::send` (or another mod's hook wrapping it)
 static SEND: AtomicUsize = AtomicUsize::new(0);
-// sorted ELF relocations and load base, used to bypass mod wrappers on `poll`
+// sorted binary relocations and load base, used to bypass mod wrappers on `poll`
 static POINTERS: OnceLock<(Vec<(usize, usize)>, usize)> = OnceLock::new();
 
-/// returns the initial relocated pointer at `addr` from Phoenix's ELF relocations.
+/// returns the initial relocated pointer at `addr` from Phoenix's executable relocations.
 fn original_pointer(addr: usize) -> Option<usize> {
 	let (pointers, base) = POINTERS.get()?;
 	Some(acorn_locate::pointer_at(pointers, addr.checked_sub(*base)?)? + base)
@@ -215,7 +220,7 @@ fn identified(account: u64, cred: Identified) {
 }
 
 /// permanently disables REST proxying and fails all waiting requests.
-fn give_up(reason: &str) {
+pub(crate) fn give_up(reason: &str) {
 	log!("acorn can't use Discord's API: {reason}");
 	let waiting = with_state(|state| {
 		state.broken = Some(reason.to_owned());

@@ -16,6 +16,7 @@ name = "acorn-loader"
 version = "0.1.1"
 dependencies = [
  "acorn-locate",
+ "acorn-platform",
  "anyhow",
  "bytes",
  "libc",
