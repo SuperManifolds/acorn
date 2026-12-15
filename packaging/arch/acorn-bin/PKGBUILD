@@ -1,0 +1,20 @@
+pkgname=acorn-bin
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Read-only MCP server and loader for Discord Phoenix (prebuilt binary)'
+arch=('x86_64')
+url='https://github.com/mary-ext/acorn'
+license=('0BSD')
+depends=('glibc' 'gcc-libs' 'sqlite')
+provides=('acorn')
+conflicts=('acorn')
+options=('!strip' '!debug')
+install=acorn.install
+source=("acorn-v$pkgver-linux-x86_64.tar.gz::$url/releases/download/v$pkgver/acorn-v$pkgver-linux-x86_64.tar.gz")
+sha256sums=('SKIP')
+
+package() {
+	install -Dm755 bin/acorn "$pkgdir/usr/bin/acorn"
+	install -Dm755 lib/acorn/libacorn.so "$pkgdir/usr/lib/acorn/libacorn.so"
+	install -Dm644 share/licenses/acorn/LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

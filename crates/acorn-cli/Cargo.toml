@@ -1,0 +1,28 @@
+[package]
+name = "acorn-cli"
+description = "CLI and stdio MCP server for acorn"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "acorn"
+path = "src/main.rs"
+
+[dependencies]
+acorn-locate.workspace = true
+acorn-mcp.workspace = true
+anyhow.workspace = true
+
+[package.metadata.release]
+tag = true
+tag-prefix = ""
+pre-release-replacements = [
+	{ file = "../../packaging/arch/acorn/PKGBUILD", search = "(?m)^pkgver=.*", replace = "pkgver={{version}}", exactly = 1 },
+	{ file = "../../packaging/arch/acorn/PKGBUILD", search = "(?m)^pkgrel=.*", replace = "pkgrel=1", exactly = 1 },
+	{ file = "../../packaging/arch/acorn/PKGBUILD", search = "(?m)^sha256sums=.*", replace = "sha256sums=('SKIP')", exactly = 1 },
+	{ file = "../../packaging/arch/acorn-bin/PKGBUILD", search = "(?m)^pkgver=.*", replace = "pkgver={{version}}", exactly = 1 },
+	{ file = "../../packaging/arch/acorn-bin/PKGBUILD", search = "(?m)^pkgrel=.*", replace = "pkgrel=1", exactly = 1 },
+	{ file = "../../packaging/arch/acorn-bin/PKGBUILD", search = "(?m)^sha256sums=.*", replace = "sha256sums=('SKIP')", exactly = 1 },
+]

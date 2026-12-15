@@ -1,0 +1,13 @@
+post_install() {
+	cat <<'EOF'
+==> Run `acorn install` as your user to enable acorn in Discord's .desktop entries,
+    or `acorn env` for manual LD_PRELOAD setup, then point your MCP client at `acorn mcp`.
+EOF
+}
+
+post_remove() {
+	cat <<'EOF'
+==> If you enabled acorn in user .desktop overrides, remove the LD_PRELOAD entry from
+    ~/.local/share/applications/discord*.desktop (or run `acorn uninstall` before removing).
+EOF
+}

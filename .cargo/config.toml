@@ -1,0 +1,3 @@
+[env]
+# keep prebuilt binaries self-contained across distros instead of linking a host libcrypto-awslc.so
+AWS_LC_SYS_USE_SYSTEM = "0"

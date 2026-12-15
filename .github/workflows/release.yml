@@ -1,0 +1,81 @@
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux-x86_64:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: rust
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: install system libraries
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libsqlite3-dev pkg-config
+
+      - name: test
+        run: cargo test --locked
+
+      - name: build
+        run: cargo build --release --locked
+
+      - name: check dynamic deps and glibc floor
+        run: |
+          readelf -d target/release/libacorn.so | grep NEEDED
+          readelf -d target/release/acorn | grep NEEDED
+          readelf -V target/release/libacorn.so | grep -E 'Name: GLIBC_' | sort -u
+          readelf -V target/release/acorn | grep -E 'Name: GLIBC_' | sort -u
+
+      - name: package
+        id: package
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            tag="${GITHUB_REF_NAME}"
+          else
+            tag="dev-${GITHUB_SHA::7}"
+          fi
+          archive="acorn-${tag}-linux-x86_64.tar.gz"
+
+          stage="$(mktemp -d)"
+          install -Dm755 target/release/acorn "${stage}/bin/acorn"
+          install -Dm755 target/release/libacorn.so "${stage}/lib/acorn/libacorn.so"
+          install -Dm644 LICENSE "${stage}/share/licenses/acorn/LICENSE"
+
+          mkdir -p release
+          tar -czf "release/${archive}" -C "${stage}" bin lib share
+          (cd release && sha256sum "${archive}" > SHA256SUMS)
+          rm -rf "${stage}"
+
+          echo "tag=${tag}" >> "${GITHUB_OUTPUT}"
+          echo "archive=${archive}" >> "${GITHUB_OUTPUT}"
+
+      - name: upload workflow artifact
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@v7
+        with:
+          name: acorn-linux-x86_64
+          path: release/*
+
+      - name: publish GitHub release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ steps.package.outputs.tag }}" \
+            "release/${{ steps.package.outputs.archive }}" \
+            release/SHA256SUMS \
+            --title "${{ steps.package.outputs.tag }}" \
+            --generate-notes

@@ -1,0 +1,46 @@
+{
+	"$schema": "https://unpkg.com/oxlint/configuration_schema.json",
+	"options": {
+		"typeAware": true,
+		"typeCheck": true
+	},
+	"jsPlugins": ["@mary-ext/oxlint-rules"],
+	"categories": {
+		"correctness": "warn",
+		"suspicious": "warn",
+		"perf": "warn"
+	},
+	"rules": {
+		"curly": "warn",
+		"no-control-regex": "off",
+		"mary-ext/consistent-imports": "warn",
+		"typescript/consistent-return": "off",
+		"unicorn/switch-case-braces": ["warn", "always"],
+		// Discord's replies and the cache are JSON, checked where they're used
+		"typescript/no-unsafe-type-assertion": "off",
+		"typescript/restrict-template-expressions": "off",
+		// reads from Discord and the cache go one at a time on purpose
+		"no-await-in-loop": "off",
+		"oxc/no-map-spread": "off",
+		// oxlint enables it before tsgolint knows it
+		"typescript/no-unsafe-class-instance-assignment": "off"
+	},
+	"overrides": [
+		{
+			"files": ["mock/**", "test/**"],
+			"rules": {
+				// helpers sit beside the routes that use them
+				"unicorn/consistent-function-scoping": "off",
+				"typescript/no-misused-spread": "off",
+				"typescript/require-array-sort-compare": "off"
+			}
+		},
+		{
+			"files": ["*.test.ts"],
+			"rules": {
+				"typescript/no-floating-promises": "off"
+			}
+		}
+	],
+	"ignorePatterns": ["target", "crates", ".research"]
+}
