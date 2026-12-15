@@ -8,12 +8,15 @@ the goals, in order:
 
 ## structure
 
-- `crates/acorn-locate`: finds what to hook in the executable on disk, for the loader and
-  `acorn check`.
-- `crates/acorn-loader`: `libacorn.so`. `rest/` observes accounts from gateway `IDENTIFY` frames and
+- `crates/acorn-platform`: shared OS paths, Discord channels, build path parsing, and process
+  helpers.
+- `crates/acorn-locate`: finds what to hook in the executable on disk (`Binary`, container parsers
+  in `format/`, ISA scanners in `arch/`), for the loader and `acorn check`.
+- `crates/acorn-loader`: `libacorn` (`libacorn.so` on Linux). OS-specific entry point, memory, and
+  reactor hooks live in `platform/`; `rest/` observes accounts from gateway `IDENTIFY` frames and
   sends GETs through Phoenix's transport, and `server.rs` serves them on a socket.
 - `crates/acorn-cli`: `acorn mcp`, `acorn install`, `acorn uninstall`, `acorn status`, `acorn env`,
-  and `acorn check`.
+  and `acorn check`, with OS-specific launch integration and process inspection in `platform/`.
 - `crates/acorn-mcp`: the stdio MCP server. `instances.rs` picks the account, `discord/` reads the
   cache and the API, and `tools/` has one file per tool.
 - `mock/`: the fake Discord. `mock/README.md` covers it.

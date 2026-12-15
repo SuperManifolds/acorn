@@ -54,11 +54,11 @@ its process and user ID.
 ## invariants
 
 - **update-resilient hooks:** no build-specific addresses, struct offsets, or machine-code byte
-  patterns. locate targets structurally (ELF relocations, vtables, `.eh_frame_hdr`) and infer Rust
-  struct layouts at runtime from known values. read Phoenix memory through `memory::read`
-  (`process_vm_readv`) until validated, never crashing on bad pointers. if a hook can't be verified,
-  disable it, log why, and let Phoenix run normally. verify one unchanged `libacorn.so` on both
-  Stable and Canary.
+  patterns. locate targets structurally (`acorn-locate`: relocations, vtables, unwind/function
+  tables) and infer Rust struct layouts at runtime from known values. read Phoenix memory through
+  `memory::read` (`process_vm_readv` on Linux) until validated, never crashing on bad pointers. if a
+  hook can't be verified, disable it, log why, and let Phoenix run normally. verify one unchanged
+  loader on both Stable and Canary.
 - **faithful requests:** every API call goes through Phoenix's `ReqwestTransport`, reusing its
   connections, cookies, and headers. Phoenix-owned values (tokens, `launch_signature`, request
   fields) are read from Phoenix or waited for, never fabricated. tokens stay inside `rest/` and are
@@ -75,10 +75,10 @@ its process and user ID.
 
 to run beside other preloaded mods that hook the same tables or vtables (see `client-mods.md`):
 
-- defer pointer swaps until Phoenix's own code runs (first `epoll_wait`) so mods scanning during
-  library load see Phoenix's original pointers
+- defer pointer swaps until Phoenix's own code runs (first event-loop wait, e.g. `epoll_wait` on
+  Linux) so mods scanning during library load see Phoenix's original pointers
 - chain onto whatever executable code is already in a slot (`memory::follow_others`)
-- call Phoenix's original `poll` from ELF relocations (`runtime::original_of`) when polling acorn's
-  own request futures
-- remove only `libacorn.so` from `LD_PRELOAD` on init, and preserve existing `LD_PRELOAD` entries in
-  `acorn install` / `acorn uninstall`
+- call Phoenix's original `poll` from executable relocations (`runtime::original_of`) when polling
+  acorn's own request futures
+- remove only acorn's library from the preload env var (`LD_PRELOAD` on Linux) on init, and preserve
+  existing preload entries in `acorn install` / `acorn uninstall`
