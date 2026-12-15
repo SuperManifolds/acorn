@@ -13,7 +13,7 @@ use std::panic;
 use std::path::{Path, PathBuf};
 use std::sync::Once;
 
-use acorn_locate::Elf;
+use acorn_locate::Binary;
 use anyhow::{Context, Result};
 
 #[used]
@@ -53,8 +53,8 @@ fn start(exe: &Path) -> Result<()> {
 		.context("no data folder")?;
 	accounts::init(data_dir.clone());
 
-	let elf = Elf::open(exe)?;
-	rest::start(elf, base());
+	let binary = Binary::open(exe)?;
+	rest::start(binary, base());
 	let (phoenix, channel) = build_of(exe);
 	server::start(server::About {
 		phoenix,

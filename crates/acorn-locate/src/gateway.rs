@@ -1,6 +1,6 @@
 use anyhow::{Context, Result, ensure};
 
-use crate::Elf;
+use crate::Binary;
 
 // panic string inside `SocketSink::start_send`
 pub(crate) const ANCHOR: &[u8] = b"assertion failed: this.state.is_none()";
@@ -28,22 +28,22 @@ impl Gateway {
 	/// # Errors
 	///
 	/// returns an error if the anchor string is missing or doesn't uniquely identify one `Sink` vtable's `start_send`.
-	pub fn locate(elf: &Elf) -> Result<Self> {
-		let anchors = elf.find(ANCHOR);
-		let sites: Vec<_> = elf.references(&anchors).into_iter().map(|(site, _)| site).collect();
-		Self::from_sites(elf, !anchors.is_empty(), &sites)
+	pub fn locate(binary: &Binary) -> Result<Self> {
+		let anchors = binary.find(ANCHOR);
+		let sites: Vec<_> = binary.references(&anchors).into_iter().map(|(site, _)| site).collect();
+		Self::from_sites(binary, !anchors.is_empty(), &sites)
 	}
 
-	pub(crate) fn from_sites(elf: &Elf, has_anchor: bool, sites: &[usize]) -> Result<Self> {
+	pub(crate) fn from_sites(binary: &Binary, has_anchor: bool, sites: &[usize]) -> Result<Self> {
 		ensure!(has_anchor, "the gateway sink's assertion message is gone");
 
-		let mut users: Vec<_> = sites.iter().filter_map(|&at| elf.function_at(at)).collect();
+		let mut users: Vec<_> = sites.iter().filter_map(|&at| binary.function_at(at)).collect();
 		users.sort_unstable();
 		users.dedup();
 
 		let mut found: Vec<Self> = Vec::new();
-		for &(addr, target) in elf.pointers() {
-			if users.binary_search(&target).is_err() || !is_sink_start_send(elf, addr) {
+		for &(addr, target) in binary.pointers() {
+			if users.binary_search(&target).is_err() || !is_sink_start_send(binary, addr) {
 				continue;
 			}
 			match found.iter_mut().find(|gateway| gateway.start_send == target) {
@@ -56,7 +56,7 @@ impl Gateway {
 		}
 
 		if found.len() > 1 {
-			disambiguate(elf, &mut found);
+			disambiguate(binary, &mut found);
 		}
 		ensure!(
 			found.len() == 1,
@@ -67,27 +67,28 @@ impl Gateway {
 	}
 }
 
-fn is_sink_start_send(elf: &Elf, addr: usize) -> bool {
+fn is_sink_start_send(binary: &Binary, addr: usize) -> bool {
 	let Some(vtable) = addr.checked_sub(START_SEND) else {
 		return false;
 	};
-	elf.is_vtable_header(vtable)
+	binary.is_vtable_header(vtable)
 		&& [POLL_READY, POLL_FLUSH, POLL_CLOSE].into_iter().all(|offset| {
-			elf.pointer_at(vtable + offset)
-				.is_some_and(|method| elf.is_function(method))
+			binary
+				.pointer_at(vtable + offset)
+				.is_some_and(|method| binary.is_function(method))
 		})
 }
 
 /// filters candidates to the vtable referenced by the function that adopts the early gateway socket.
-fn disambiguate(elf: &Elf, candidates: &mut Vec<Gateway>) {
-	let adopt = elf.find(ADOPT_ANCHOR);
+fn disambiguate(binary: &Binary, candidates: &mut Vec<Gateway>) {
+	let adopt = binary.find(ADOPT_ANCHOR);
 	if adopt.is_empty() {
 		return;
 	}
-	let mut openers: Vec<_> = elf
+	let mut openers: Vec<_> = binary
 		.references(&adopt)
 		.into_iter()
-		.filter_map(|(site, _)| elf.function_at(site))
+		.filter_map(|(site, _)| binary.function_at(site))
 		.collect();
 	openers.sort_unstable();
 	openers.dedup();
@@ -98,8 +99,13 @@ fn disambiguate(elf: &Elf, candidates: &mut Vec<Gateway>) {
 		.collect();
 	let mut referenced = Vec::new();
 	for opener in openers {
-		if let Some(range) = elf.function_range(opener) {
-			referenced.extend(elf.references_in(range, &vtables).into_iter().map(|(_, target)| target));
+		if let Some(range) = binary.function_range(opener) {
+			referenced.extend(
+				binary
+					.references_in(range, &vtables)
+					.into_iter()
+					.map(|(_, target)| target),
+			);
 		}
 	}
 	candidates.retain(|candidate| {

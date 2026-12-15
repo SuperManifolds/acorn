@@ -18,7 +18,7 @@ use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::{self, JoinHandle};
 
-use acorn_locate::{Elf, Gateway, Transport};
+use acorn_locate::{Binary, Gateway, Transport};
 use anyhow::{Context as _, Result, anyhow, ensure};
 
 use crate::memory::{self, Swap};
@@ -117,10 +117,10 @@ fn with_state<T>(action: impl FnOnce(&mut State) -> T) -> Option<T> {
 
 /// locates `SocketSink::start_send` and `ReqwestTransport::send` on a background thread; swaps are deferred until
 /// [`install_pending`].
-pub fn start(elf: Elf, base: usize) {
+pub fn start(binary: Binary, base: usize) {
 	let find = move || {
 		let located = panic::catch_unwind(panic::AssertUnwindSafe(|| {
-			let (gateway, transport) = acorn_locate::locate(&elf);
+			let (gateway, transport) = acorn_locate::locate(&binary);
 			Located {
 				gateway,
 				transport,
@@ -132,7 +132,7 @@ pub fn start(elf: Elf, base: usize) {
 			transport: Err(anyhow!("it panicked")),
 			base,
 		});
-		let _ = POINTERS.set((elf.into_pointers(), base));
+		let _ = POINTERS.set((binary.into_pointers(), base));
 		Ok(located)
 	};
 	match thread::Builder::new().name("acorn-locate".into()).spawn(find) {

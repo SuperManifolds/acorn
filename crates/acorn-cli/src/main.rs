@@ -9,7 +9,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use acorn_locate::Elf;
+use acorn_locate::Binary;
 use anyhow::{Context, Result, bail};
 
 use desktop::{Channel, Dirs, InstallOutcome, UninstallOutcome};
@@ -198,8 +198,8 @@ fn check(args: &[String]) -> Result<ExitCode> {
 	}
 	let mut status = ExitCode::SUCCESS;
 	for build in builds {
-		let found = Elf::open(&build).map(|elf| {
-			let (gateway, transport) = acorn_locate::locate(&elf);
+		let found = Binary::open(&build).map(|binary| {
+			let (gateway, transport) = acorn_locate::locate(&binary);
 			(
 				gateway.map(|_| "gateway identify".to_owned()),
 				transport.map(|_| "Discord's API".to_owned()),
