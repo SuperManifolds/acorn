@@ -268,7 +268,12 @@ assert.match(general, /^ {2}line one\n {2}line two$/m);
 assert.match(general, new RegExp(`↳ reply to ${seed.id(9001)}`));
 assert.match(general, /\[embed\] Docs \| an embed for /);
 assert.match(general, /\[reactions\] 👍 2/);
-assert.match(general, /\[forwarded from message 43 in channel 42\]\n {4}forwarded text/);
+assert.match(
+	general,
+	new RegExp(
+		`\\[forwarded from message 43 in #square \\(${seed.SQUARE}\\) in Commons\\]\\n {4}forwarded text`,
+	),
+);
 assert.match(general, /\(blocked user\)/, 'Bob is blocked');
 assert.match(general, /^#general in Aviary: /);
 

@@ -405,7 +405,7 @@ export const makeWorld = (): World => {
 		],
 	});
 	say(general, 9004, STRANGER, '', {
-		message_reference: { type: 1, channel_id: '42', message_id: '43' },
+		message_reference: { type: 1, channel_id: SQUARE, message_id: '43', guild_id: SHARED_GUILD },
 		message_snapshots: [
 			{
 				message: {

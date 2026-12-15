@@ -117,6 +117,8 @@ pub struct Names {
 	pub nicks: HashMap<String, String>,
 	pub roles: HashMap<String, Role>,
 	pub channels: HashMap<String, Channel>,
+	/// names of servers other than the one being read
+	pub guilds: HashMap<String, String>,
 }
 
 impl Names {
@@ -134,6 +136,10 @@ impl Names {
 
 	pub fn channel(&self, id: &str) -> Option<&Channel> {
 		self.channels.get(id)
+	}
+
+	pub fn guild(&self, id: &str) -> Option<&str> {
+		self.guilds.get(id).map(String::as_str)
 	}
 }
 
@@ -186,6 +192,25 @@ pub fn channel_name(channel: &Channel, names: &Names) -> String {
 		Some(name) if !name.is_empty() => name.to_owned(),
 		_ => recipients.join(", "),
 	}
+}
+
+/// names a channel a message refers to, e.g. `#name (id) in Server`; the server is named only when it's another one.
+fn channel_ref(id: &str, guild_hint: Option<&str>, ctx: &NameContext<'_>) -> String {
+	let channel = ctx.names.channel(id);
+	let mut out = match channel {
+		Some(ch) => format!("{} ({id})", channel_name(ch, ctx.names)),
+		None => format!("channel {id}"),
+	};
+	let guild_id = channel.and_then(|ch| ch.guild_id.as_deref()).or(guild_hint);
+	if let Some(gid) = guild_id
+		&& Some(gid) != ctx.guild_id
+	{
+		match ctx.names.guild(gid) {
+			Some(name) => out.push_str(&format!(" in {name}")),
+			None => out.push_str(&format!(" in server {gid}")),
+		}
+	}
+	out
 }
 
 fn format_size(bytes: u64) -> String {
@@ -533,35 +558,35 @@ pub fn format_message(message: &Value, ctx: &NameContext<'_>, relationship: Opti
 		.and_then(Value::as_array)
 		.map(Vec::as_slice)
 		.unwrap_or(&[]);
-	let reference = message.get("message_reference").filter(|v| v.is_object());
-	if let Some(r) = reference {
-		// thread creation notices reference the new thread rather than a message
-		if msg_type == MESSAGE_THREAD_CREATED
-			&& let Some(chan_id) = non_empty_str(r, "channel_id")
-		{
-			lines.push(format!("  → thread {chan_id}"));
-		} else if let Some(msg_id) = non_empty_str(r, "message_id")
-			&& snapshots.is_empty()
-		{
-			let ref_chan = r.get("channel_id").and_then(Value::as_str);
-			let cur_chan = message.get("channel_id").and_then(Value::as_str);
-			let where_str = match ref_chan {
-				Some(id) if Some(id) != cur_chan => format!(" in channel {id}"),
-				_ => String::new(),
-			};
-			lines.push(format!("  ↳ reply to {msg_id}{where_str}"));
-		}
+	let reference = message.get("message_reference").unwrap_or(&Value::Null);
+	let ref_chan = non_empty_str(reference, "channel_id");
+	let ref_msg = non_empty_str(reference, "message_id");
+	let ref_guild = non_empty_str(reference, "guild_id");
+	// thread creation notices reference the new thread rather than a message
+	if msg_type == MESSAGE_THREAD_CREATED
+		&& let Some(chan_id) = ref_chan
+	{
+		lines.push(format!("  → thread {}", channel_ref(chan_id, ref_guild, ctx)));
+	} else if let Some(msg_id) = ref_msg
+		&& snapshots.is_empty()
+	{
+		let cur_chan = non_empty_str(message, "channel_id");
+		let where_str = match ref_chan {
+			Some(id) if Some(id) != cur_chan => format!(" in {}", channel_ref(id, ref_guild, ctx)),
+			_ => String::new(),
+		};
+		lines.push(format!("  ↳ reply to {msg_id}{where_str}"));
 	}
 
 	lines.extend(format_body(message, ctx));
 
 	for entry in snapshots {
 		let snapshot = entry.get("message").unwrap_or(&Value::Null);
-		let ref_chan = reference
-			.and_then(|r| non_empty_str(r, "channel_id"))
-			.unwrap_or("unknown");
-		let channel = format!("channel {ref_chan}");
-		let source = match reference.and_then(|r| non_empty_str(r, "message_id")) {
+		let channel = match ref_chan {
+			Some(id) => channel_ref(id, ref_guild, ctx),
+			None => "an unknown channel".into(),
+		};
+		let source = match ref_msg {
 			Some(msg_id) => format!("message {msg_id} in {channel}"),
 			None => channel,
 		};
@@ -598,6 +623,40 @@ mod tests {
 	use super::*;
 
 	#[test]
+	fn names_referenced_channels_and_other_servers() {
+		let channel = Channel {
+			id: "30".into(),
+			kind: 0,
+			name: Some("square".into()),
+			guild_id: Some("2".into()),
+			parent_id: None,
+			position: None,
+			topic: None,
+			nsfw: false,
+			last_message_id: None,
+			available_tags: Vec::new(),
+			permission_overwrites: Vec::new(),
+			recipient_ids: Vec::new(),
+		};
+		let names = Names {
+			users: HashMap::new(),
+			nicks: HashMap::new(),
+			roles: HashMap::new(),
+			channels: HashMap::from([("30".into(), channel)]),
+			guilds: HashMap::from([("2".into(), "Commons".into())]),
+		};
+		let ctx = NameContext {
+			guild_id: Some("1"),
+			names: &names,
+		};
+		assert_eq!(channel_ref("30", None, &ctx), "#square (30) in Commons");
+		assert_eq!(channel_ref("42", Some("2"), &ctx), "channel 42 in Commons");
+		assert_eq!(channel_ref("42", Some("3"), &ctx), "channel 42 in server 3");
+		assert_eq!(channel_ref("42", Some("1"), &ctx), "channel 42");
+		assert_eq!(channel_ref("42", None, &ctx), "channel 42");
+	}
+
+	#[test]
 	fn resolves_emojis_and_mentions() {
 		let mut users = HashMap::new();
 		users.insert(
@@ -627,6 +686,7 @@ mod tests {
 			nicks: HashMap::new(),
 			roles,
 			channels: HashMap::new(),
+			guilds: HashMap::new(),
 		};
 		let ctx = NameContext {
 			guild_id: Some("1"),

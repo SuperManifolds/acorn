@@ -413,6 +413,9 @@ pub fn load_names<'a>(
 	let mut channel_by_id: HashMap<String, Channel> = HashMap::new();
 	let mut user_ids: HashSet<String> = extra_user_ids.into_iter().map(str::to_owned).collect();
 	let mut channel_ids: HashSet<String> = HashSet::new();
+	// what messages point to, whose servers `format` names
+	let mut ref_channel_ids: HashSet<String> = HashSet::new();
+	let mut guild_ids: HashSet<String> = HashSet::new();
 
 	for channel in channels {
 		channel_by_id.insert(channel.id.clone(), channel.clone());
@@ -437,6 +440,16 @@ pub fn load_names<'a>(
 		if let Ok(serialized) = serde_json::to_string(message) {
 			scan_mentions(&serialized, &mut user_ids, &mut channel_ids);
 		}
+		// replies to other channels, forwards, and new threads
+		if let Some(reference) = message.get("message_reference") {
+			if let Some(id) = reference.get("channel_id").and_then(Value::as_str) {
+				channel_ids.insert(id.to_owned());
+				ref_channel_ids.insert(id.to_owned());
+			}
+			if let Some(id) = reference.get("guild_id").and_then(Value::as_str) {
+				guild_ids.insert(id.to_owned());
+			}
+		}
 	}
 
 	let missing_channels: Vec<&str> = channel_ids
@@ -450,6 +463,21 @@ pub fn load_names<'a>(
 	for channel in channel_by_id.values() {
 		for id in &channel.recipient_ids {
 			user_ids.insert(id.clone());
+		}
+	}
+	guild_ids.extend(
+		ref_channel_ids
+			.iter()
+			.filter_map(|id| channel_by_id.get(id)?.guild_id.clone()),
+	);
+	// only other servers' names are shown
+	if let Some(guild_id) = guild_id {
+		guild_ids.remove(guild_id);
+	}
+	let mut guild_names = HashMap::new();
+	for (k, v) in select_in(client, "guilds", "k", guild_ids.iter().map(|id| pad(id)))? {
+		if let Some(name) = v.pointer("/properties/name").and_then(Value::as_str) {
+			guild_names.insert(unpad(&k), name.to_owned());
 		}
 	}
 
@@ -489,6 +517,7 @@ pub fn load_names<'a>(
 		nicks: nick_by_id,
 		roles: role_by_id,
 		channels: channel_by_id,
+		guilds: guild_names,
 	})
 }
 
