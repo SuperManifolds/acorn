@@ -1,7 +1,7 @@
 // checks `acorn mcp` against a real client, signed into two accounts: each tool, as each account, and what Discord got
 
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as net from 'node:net';
 import * as readline from 'node:readline';
@@ -126,6 +126,12 @@ const startServer = (args: string[] = []) => {
 // before Discord is found, only the instance tools are there, and the rest come once it is
 {
 	const dir = fs.mkdtempSync(`${XDG_RUNTIME_DIR}/empty-`);
+	const emptyStatus = spawnSync('/acorn/target/release/acorn', ['status', '--dir', dir], {
+		encoding: 'utf8',
+	});
+	assert.equal(emptyStatus.status, 1);
+	assert.match(emptyStatus.stdout, /no running Discord instance with acorn loaded/);
+
 	const lonely = startServer(['--dir', dir]);
 	const init = await lonely.initialize();
 	assert.equal(init.capabilities.tools.listChanged, true);
@@ -172,6 +178,13 @@ assert.match(instances, new RegExp(`^\\* [0-9a-f]{8}: .*@me.*${seed.ME}.*, in fr
 const altMatch = instances.match(new RegExp(`^  ([0-9a-f]{8}): .*@alt.*${seed.ALT}`, 'm'));
 assert.ok(altMatch, 'alt instance should be listed');
 const altId = altMatch[1];
+
+{
+	const statusOut = execFileSync('/acorn/target/release/acorn', ['status'], { encoding: 'utf8' });
+	assert.match(statusOut, /ok\s+ready/);
+	assert.match(statusOut, new RegExp(`@me.*${seed.ME}.*, in front`));
+	assert.match(statusOut, new RegExp(`@alt.*${seed.ALT}`));
+}
 
 const missing = await call('select_instance', { id: '00000000' });
 assert.ok(missing.isError);

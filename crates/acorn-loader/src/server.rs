@@ -3,7 +3,7 @@
 //! listens on `<pid>.sock` beside `<pid>.json` in the runtime directory, using newline-delimited JSON
 //! (`{ id, method, params }` -> `{ id, result }` or `{ id, error }`):
 //!
-//! - `hello`: acorn and Phoenix versions, channel, data dir, and PID
+//! - `hello`: acorn and Phoenix versions, channel, data dir, PID, and readiness
 //! - `accounts`: active signed-in accounts and the main-window account
 //! - `get`: `{ account, path }` -> `{ status, body }` (GET only, >= 1 s spacing per account)
 //! - `cancel`: `{ id }` (no reply)
@@ -275,13 +275,20 @@ fn handle(client: &Arc<Client>, message: Message) {
 
 fn hello() -> Result<Value> {
 	let about = ABOUT.get().context("nothing to say")?;
-	Ok(json!({
+	let error = rest::error();
+	let ready = error.is_none() && !rest::is_learning();
+	let mut reply = json!({
 		"acorn": env!("CARGO_PKG_VERSION"),
 		"phoenix": about.phoenix,
 		"channel": about.channel,
 		"data_dir": about.data_dir,
 		"pid": std::process::id(),
-	}))
+		"ready": ready,
+	});
+	if let Some(error) = error {
+		reply["error"] = json!(error);
+	}
+	Ok(reply)
 }
 
 fn list_accounts() -> Result<Value> {

@@ -12,6 +12,8 @@ pub struct Metadata {
 	pub pid: u32,
 	pub socket: PathBuf,
 	pub started_at: u64,
+	#[serde(default)]
+	pub acorn: Option<String>,
 	pub phoenix: Option<String>,
 	pub channel: Option<String>,
 }

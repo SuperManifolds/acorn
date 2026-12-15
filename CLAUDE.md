@@ -12,8 +12,8 @@ the goals, in order:
   `acorn check`.
 - `crates/acorn-loader`: `libacorn.so`. `rest/` observes accounts from gateway `IDENTIFY` frames and
   sends GETs through Phoenix's transport, and `server.rs` serves them on a socket.
-- `crates/acorn-cli`: `acorn mcp`, `acorn install`, `acorn uninstall`, `acorn env`, and
-  `acorn check`.
+- `crates/acorn-cli`: `acorn mcp`, `acorn install`, `acorn uninstall`, `acorn status`, `acorn env`,
+  and `acorn check`.
 - `crates/acorn-mcp`: the stdio MCP server. `instances.rs` picks the account, `discord/` reads the
   cache and the API, and `tools/` has one file per tool.
 - `mock/`: the fake Discord. `mock/README.md` covers it.

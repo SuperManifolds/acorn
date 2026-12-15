@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
+use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
 use serde::Deserialize;
@@ -24,6 +25,12 @@ const CLOSED_ERROR: &str = "Discord closed the connection; it may have quit";
 pub struct Hello {
 	/// Phoenix's data folder, which has each account's cache
 	pub data_dir: PathBuf,
+	#[serde(default)]
+	pub acorn: Option<String>,
+	#[serde(default)]
+	pub ready: Option<bool>,
+	#[serde(default)]
+	pub error: Option<String>,
 }
 
 /// an account signed into Phoenix.
@@ -104,21 +111,37 @@ impl Connection {
 	}
 
 	pub fn hello(&self) -> Result<Hello> {
-		let value = self.call("hello", json!({}), None)?;
+		let value = self.call_inner("hello", json!({}), None, None)?;
+		serde_json::from_value(value).context("invalid hello reply")
+	}
+
+	pub fn hello_timeout(&self, timeout: Duration) -> Result<Hello> {
+		let value = self.call_inner("hello", json!({}), None, Some(timeout))?;
 		serde_json::from_value(value).context("invalid hello reply")
 	}
 
 	pub fn accounts(&self) -> Result<Accounts> {
-		let value = self.call("accounts", json!({}), None)?;
+		let value = self.call_inner("accounts", json!({}), None, None)?;
+		serde_json::from_value(value).context("invalid accounts reply")
+	}
+
+	pub fn accounts_timeout(&self, timeout: Duration) -> Result<Accounts> {
+		let value = self.call_inner("accounts", json!({}), None, Some(timeout))?;
 		serde_json::from_value(value).context("invalid accounts reply")
 	}
 
 	pub fn get(&self, account: &str, path: &str, cancel: Option<&CancelToken>) -> Result<Reply> {
-		let value = self.call("get", json!({ "account": account, "path": path }), cancel)?;
+		let value = self.call_inner("get", json!({ "account": account, "path": path }), cancel, None)?;
 		serde_json::from_value(value).context("invalid get reply")
 	}
 
-	fn call(&self, method: &str, params: Value, cancel: Option<&CancelToken>) -> Result<Value> {
+	fn call_inner(
+		&self,
+		method: &str,
+		params: Value,
+		cancel: Option<&CancelToken>,
+		timeout: Option<Duration>,
+	) -> Result<Value> {
 		if self.is_closed() {
 			bail!("{CLOSED_ERROR}");
 		}
@@ -154,9 +177,21 @@ impl Connection {
 			bail!("{CLOSED_ERROR}");
 		}
 
-		match rx.recv() {
-			Ok(result) => result,
-			Err(_) => bail!("{CLOSED_ERROR}"),
+		match timeout {
+			Some(limit) => match rx.recv_timeout(limit) {
+				Ok(result) => result,
+				Err(mpsc::RecvTimeoutError::Timeout) => {
+					if let Ok(mut pending) = self.inner.pending.lock() {
+						pending.remove(&id);
+					}
+					bail!("timed out waiting for libacorn.so after {}s", limit.as_secs());
+				}
+				Err(mpsc::RecvTimeoutError::Disconnected) => bail!("{CLOSED_ERROR}"),
+			},
+			None => match rx.recv() {
+				Ok(result) => result,
+				Err(_) => bail!("{CLOSED_ERROR}"),
+			},
 		}
 	}
 }

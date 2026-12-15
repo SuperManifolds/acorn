@@ -2,6 +2,7 @@
 
 mod desktop;
 mod library;
+mod status;
 
 use std::env;
 use std::io::{self, Write};
@@ -18,6 +19,7 @@ usage:
   acorn mcp [options]                     serve a read-only stdio MCP for Discord
   acorn install [stable|ptb|canary...]    add libacorn.so to Discord .desktop overrides (default: all installed)
   acorn uninstall [stable|ptb|canary...]  remove libacorn.so from Discord .desktop overrides (default: all overridden)
+  acorn status [options]                  check for running Discord instances with acorn loaded
   acorn env                               print the LD_PRELOAD setting for manual setup
   acorn check [executable...]             test whether acorn can hook these builds (default: all installed)
 ";
@@ -42,6 +44,7 @@ fn main() -> Result<ExitCode> {
 		Some((command, rest)) if command == "mcp" => mcp(rest),
 		Some((command, rest)) if command == "install" => install(rest),
 		Some((command, rest)) if command == "uninstall" => uninstall(rest),
+		Some((command, rest)) if command == "status" => status::run(rest),
 		Some((command, [])) if command == "env" => print_env(),
 		Some((command, rest)) if command == "check" => check(rest),
 		Some((flag, [])) if matches!(flag.as_str(), "-h" | "--help" | "help") => {

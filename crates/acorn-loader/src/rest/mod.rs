@@ -568,6 +568,11 @@ pub fn is_learning() -> bool {
 	with_state(|state| state.broken.is_none() && state.plain.is_none()).unwrap_or(false)
 }
 
+/// returns the failure reason if REST proxying has been disabled on this build.
+pub fn error() -> Option<String> {
+	with_state(|state| state.broken.clone()).flatten()
+}
+
 /// returns whether `id` has been observed via gateway `IDENTIFY` or an HTTP request in this process.
 pub fn has_account(id: u64) -> bool {
 	with_state(|state| state.senders.contains_key(&id) || state.identified.contains_key(&id)).unwrap_or(false)

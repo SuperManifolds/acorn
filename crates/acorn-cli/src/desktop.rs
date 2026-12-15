@@ -29,6 +29,14 @@ impl Channel {
 		}
 	}
 
+	pub fn as_str(self) -> &'static str {
+		match self {
+			Self::Stable => "stable",
+			Self::Ptb => "ptb",
+			Self::Canary => "canary",
+		}
+	}
+
 	pub fn desktop_file(self) -> &'static str {
 		match self {
 			Self::Stable => "discord.desktop",
@@ -201,6 +209,24 @@ pub fn uninstall(dirs: &Dirs, channel: Channel) -> Result<UninstallOutcome> {
 	}
 }
 
+/// returns the configured `libacorn.so` path if `channel`'s user `.desktop` override preloads acorn.
+pub fn installed_library(dirs: &Dirs, channel: Channel) -> Option<PathBuf> {
+	let content = fs::read_to_string(dirs.user_entry(channel)).ok()?;
+	let exec = find_desktop_exec(&content)?;
+	let tokens = tokenize_exec(exec).ok()?;
+	let prefix = parse_env_prefix(&tokens).ok()??;
+	let idx = prefix.ld_preload_idx?;
+	let current_val = tokens[idx]
+		.value
+		.strip_prefix("LD_PRELOAD=")
+		.unwrap_or_default()
+		.replace("%%", "%");
+	split_preload(&current_val)
+		.into_iter()
+		.find(|entry| is_acorn_library(entry))
+		.map(PathBuf::from)
+}
+
 /// formats a single argument for a `.desktop` `Exec=` line per the Desktop Entry Specification.
 pub fn format_exec_arg(value: &str) -> String {
 	// `%` introduces field codes in `Exec=`, so literal `%` must be doubled
@@ -254,6 +280,22 @@ pub fn format_shell_arg(value: &str) -> String {
 		return value.to_owned();
 	}
 	format!("'{}'", value.replace('\'', "'\\''"))
+}
+
+fn find_desktop_exec(content: &str) -> Option<&str> {
+	let mut in_desktop_entry = false;
+	for line in content.lines() {
+		let trimmed = line.trim();
+		if trimmed.starts_with('[') && trimmed.ends_with(']') {
+			in_desktop_entry = trimmed == "[Desktop Entry]";
+		} else if in_desktop_entry
+			&& let Some((key, value)) = line.split_once('=')
+			&& key.trim() == "Exec"
+		{
+			return Some(value.trim_start());
+		}
+	}
+	None
 }
 
 fn edit_desktop_exec(content: &str, mut edit: impl FnMut(&str) -> Result<String>) -> Result<String> {
@@ -642,10 +684,12 @@ Type=Application
 		let lib = Path::new("/usr/lib/acorn/libacorn.so");
 
 		// install -> uninstall removes untouched override
+		assert_eq!(installed_library(&dirs, Channel::Canary), None);
 		assert_eq!(
 			install(&dirs, Channel::Canary, lib).unwrap(),
 			InstallOutcome::Installed(user_apps.join("discord-canary.desktop"))
 		);
+		assert_eq!(installed_library(&dirs, Channel::Canary), Some(lib.to_path_buf()));
 		assert_eq!(
 			install(&dirs, Channel::Canary, lib).unwrap(),
 			InstallOutcome::Unchanged(user_apps.join("discord-canary.desktop"))
@@ -655,6 +699,7 @@ Type=Application
 			UninstallOutcome::Removed(user_apps.join("discord-canary.desktop"))
 		);
 		assert!(!user_apps.join("discord-canary.desktop").exists());
+		assert_eq!(installed_library(&dirs, Channel::Canary), None);
 
 		// install -> user adds another flag -> uninstall keeps override without acorn
 		install(&dirs, Channel::Canary, lib).unwrap();

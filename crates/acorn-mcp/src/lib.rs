@@ -4,6 +4,7 @@ mod discord;
 mod instances;
 mod mcp;
 mod phoenix;
+mod status;
 mod text;
 mod tool;
 mod tools;
@@ -27,6 +28,8 @@ use crate::mcp::{
 };
 use crate::tool::ToolRegistry;
 use crate::tools::create_discord_tools;
+
+pub use crate::status::{AccountStatus, ProcessStatus, Status, status};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
 const INITIAL_CONNECT_WAIT: Duration = Duration::from_secs(3);
