@@ -193,7 +193,7 @@ export const extraRoutes = (router: Router): void => {
 	router.on('GET', '/gateway', () => ({ url: 'wss://gateway.discord.gg' }));
 
 	// reports about the client
-	for (const path of ['/science', '/metrics', '/metrics/v2', '/track', '/users/@me/devices']) {
+	for (const path of ['/science', '/beaker', '/metrics', '/metrics/v2', '/track', '/users/@me/devices']) {
 		router.on('POST', path, () => new Reply(204));
 	}
 };
