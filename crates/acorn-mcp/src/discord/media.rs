@@ -1,4 +1,4 @@
-//! downloads Discord CDN media for `get_media`: images become inline base64 blocks and videos save to disk.
+//! downloads Discord CDN media for `get_media`: images become inline base64 blocks and other files save to disk.
 
 use std::fs::{self, DirBuilder, File};
 use std::io::{self, Read};

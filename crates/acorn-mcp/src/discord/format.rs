@@ -233,14 +233,6 @@ pub fn is_image_attachment(attachment: &Value) -> bool {
 	has_width && is_image
 }
 
-/// identifies video attachments (a `video/` MIME type).
-pub fn is_video_attachment(attachment: &Value) -> bool {
-	attachment
-		.get("content_type")
-		.and_then(Value::as_str)
-		.is_some_and(|t| t.starts_with("video/"))
-}
-
 /// formats an attachment's name, type, dimensions, and size.
 pub fn format_attachment(attachment: &Value) -> String {
 	let filename = attachment.get("filename").and_then(Value::as_str).unwrap_or_default();
@@ -377,14 +369,9 @@ fn format_body(message: &Value, ctx: &NameContext<'_>) -> Vec<String> {
 	let embed_text = |text: &str| one_line(&resolve_markup(text, ctx), MAX_EMBED_TEXT);
 
 	if let Some(attachments) = message.get("attachments").and_then(Value::as_array) {
+		// get_media fetches attachments, so their signed URLs would only cost tokens
 		for a in attachments {
-			// signed media URLs belong in get_media
-			let url = if is_image_attachment(a) || is_video_attachment(a) {
-				String::new()
-			} else {
-				format!(": {}", a.get("url").and_then(Value::as_str).unwrap_or_default())
-			};
-			lines.push(format!("  [attachment] {}{url}", format_attachment(a)));
+			lines.push(format!("  [attachment] {}", format_attachment(a)));
 		}
 	}
 

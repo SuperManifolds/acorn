@@ -276,6 +276,7 @@ assert.match(
 );
 assert.match(general, /\(blocked user\)/, 'Bob is blocked');
 assert.match(general, /^#general in Aviary: /);
+assert.match(general, /\[attachment\] notes\.txt text\/plain, 2\.0 KB$/m, 'links are left to get_media');
 
 const older = await read('get_messages', { channelId: seed.GENERAL, before: seed.id(9003) });
 assert.ok(older.includes(seed.id(9002)) && !older.includes(seed.id(9003)));
@@ -295,7 +296,7 @@ console.log(media.text);
 const images = media.content.filter((block) => block.type === 'image');
 assert.ok(images.length >= 1, 'cat.png should come as an image');
 assert.match(media.text, /clip.*saved to \//);
-assert.match(media.text, /notes\.txt.*preview unavailable/);
+assert.match(media.text, /notes\.txt.*saved to \//);
 assert.match(media.text, /foreign.*failed: expected a Discord CDN URL/);
 
 const search = await read('search_messages', { guildId: seed.GUILD, content: 'hello' });

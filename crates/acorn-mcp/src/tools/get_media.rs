@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use crate::discord::api::discord_get;
 use crate::discord::cache::{get_channel_or_dm, load_names};
 use crate::discord::client::Client;
-use crate::discord::format::{channel_name, format_attachment, is_image_attachment, is_video_attachment};
+use crate::discord::format::{channel_name, format_attachment, is_image_attachment};
 use crate::discord::media::{MediaContent, MediaKind, PendingBlock, resolve_media};
 use crate::mcp::{ContentBlock, ToolAnnotations};
 use crate::text::pluralize;
@@ -23,7 +23,7 @@ enum MediaItem {
 pub fn register(registry: &mut ToolRegistry<Client>) {
 	registry.define(
 		"get_media",
-		"View message attachments, embed previews and stickers.",
+		"View message images, embed previews and stickers, and download other attachments.",
 		Some(ToolAnnotations {
 			read_only_hint: Some(true),
 			open_world_hint: Some(true),
@@ -113,18 +113,7 @@ fn collect_media(message: &Value, prefix: &str, items: &mut Vec<MediaItem>) {
 	if let Some(attachments) = message.get("attachments").and_then(Value::as_array) {
 		for a in attachments {
 			let label = format!("{prefix}attachment {}", format_attachment(a));
-			if is_video_attachment(a) {
-				let id = a.get("id").and_then(Value::as_str).unwrap_or_default();
-				let filename = a.get("filename").and_then(Value::as_str).unwrap_or("media");
-				let url = a.get("url").and_then(Value::as_str).unwrap_or_default().to_owned();
-				items.push(MediaItem::Download(MediaContent {
-					label,
-					url,
-					kind: MediaKind::File {
-						name: format!("{id}-{filename}"),
-					},
-				}));
-			} else if is_image_attachment(a) {
+			if is_image_attachment(a) {
 				let url = a
 					.get("proxy_url")
 					.and_then(Value::as_str)
@@ -140,7 +129,16 @@ fn collect_media(message: &Value, prefix: &str, items: &mut Vec<MediaItem>) {
 					},
 				}));
 			} else {
-				items.push(MediaItem::Note(format!("{label} (preview unavailable)")));
+				let id = a.get("id").and_then(Value::as_str).unwrap_or_default();
+				let filename = a.get("filename").and_then(Value::as_str).unwrap_or("media");
+				let url = a.get("url").and_then(Value::as_str).unwrap_or_default().to_owned();
+				items.push(MediaItem::Download(MediaContent {
+					label,
+					url,
+					kind: MediaKind::File {
+						name: format!("{id}-{filename}"),
+					},
+				}));
 			}
 		}
 	}
