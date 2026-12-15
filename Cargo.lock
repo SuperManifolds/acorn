@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "acorn-cli"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "acorn-locate",
  "acorn-mcp",
@@ -14,7 +14,7 @@ dependencies = [
 
 [[package]]
 name = "acorn-loader"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "acorn-locate",
  "acorn-platform",
@@ -27,7 +27,7 @@ dependencies = [
 
 [[package]]
 name = "acorn-locate"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "memchr",
@@ -36,7 +36,7 @@ dependencies = [
 
 [[package]]
 name = "acorn-mcp"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "acorn-platform",
  "anyhow",
@@ -52,7 +52,7 @@ dependencies = [
 
 [[package]]
 name = "acorn-platform"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "libc",
