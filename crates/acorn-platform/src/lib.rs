@@ -233,7 +233,7 @@ mod tests {
 		);
 		assert_eq!(
 			macos::build_of(Path::new(
-				"/Users/mary/Library/Application Support/acorn/apps/discordcanary/Discord Canary.app/Contents/MacOS/Discord Canary"
+				"/Users/mary/Library/Application Support/acorn/apps/discordcanary/Discord Canary (Acorn).app/Contents/MacOS/Discord Canary"
 			)),
 			BuildInfo {
 				phoenix: None,

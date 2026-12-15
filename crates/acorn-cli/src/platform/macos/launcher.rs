@@ -239,9 +239,9 @@ library={library_q}
 app_name={app_name}
 exe_name={exe_name}
 display={display}
-copy=\"$clone_dir/$app_name\"
+copy=\"$clone_dir/$display.app\"
 data=\"$channel_dir/phoenix\"
-brand=1
+brand=2
 
 fail() {{
 	/usr/bin/osascript -e 'on run argv' -e 'display alert \"acorn\" message (item 1 of argv)' -e 'end run' -- \"$1\" >/dev/null 2>&1 || true
@@ -287,17 +287,19 @@ if needs_rebuild; then
 	done
 	if [ -n \"$locked\" ] && needs_rebuild; then
 		tmp=$(mktemp -d \"$clone_dir/build.XXXXXX\")
-		new=\"$tmp/$app_name\"
+		new=\"$tmp/$display.app\"
 		if ! /bin/cp -cR \"$source\" \"$new\" 2>/dev/null; then
 			rm -rf \"$new\"
 			/usr/bin/ditto \"$source\" \"$new\" || {{ rm -rf \"$tmp\"; fail \"Couldn't copy $app_name.\"; }}
 		fi
 		/usr/bin/xattr -cr \"$new\"
 		plist=\"$new/Contents/Info.plist\"
-		{{
-			/usr/bin/plutil -extract LSEnvironment xml1 -o - \"$plist\" >/dev/null 2>&1 ||
-				/usr/bin/plutil -insert LSEnvironment -xml '<dict/>' \"$plist\"
-		}} &&
+		/usr/bin/plutil -replace CFBundleName -string \"$display\" \"$plist\" &&
+			/usr/bin/plutil -replace CFBundleDisplayName -string \"$display\" \"$plist\" &&
+			{{
+				/usr/bin/plutil -extract LSEnvironment xml1 -o - \"$plist\" >/dev/null 2>&1 ||
+					/usr/bin/plutil -insert LSEnvironment -xml '<dict/>' \"$plist\"
+			}} &&
 			/usr/bin/plutil -replace LSEnvironment.DYLD_INSERT_LIBRARIES -string \"$library\" \"$plist\" &&
 			/usr/bin/plutil -replace LSEnvironment.LIBDISCORD_DATA_DIR -string \"$data\" \"$plist\" ||
 			{{ rm -rf \"$tmp\"; fail \"Couldn't configure $display Info.plist.\"; }}
@@ -305,7 +307,7 @@ if needs_rebuild; then
 			rm -rf \"$tmp\"
 			fail \"Couldn't sign the copy of $app_name.\"
 		fi
-		rm -rf \"$copy\"
+		rm -rf \"$copy\" \"$clone_dir/$app_name\"
 		mv \"$new\" \"$copy\"
 		rmdir \"$tmp\"
 		printf '%s\\n' \"$stamp\" > \"$clone_dir/stamp\"
@@ -384,6 +386,9 @@ mod tests {
 		let lib = "/Users/mary/my dir/libacorn.dylib";
 		let script = render_script(Channel::Canary, &dirs, lib).unwrap();
 		assert_eq!(extract_library(&script), Some(PathBuf::from(lib)));
+		assert!(script.contains("copy=\"$clone_dir/$display.app\""));
+		assert!(script.contains("CFBundleName -string \"$display\""));
+		assert!(script.contains("CFBundleDisplayName -string \"$display\""));
 		assert!(script.contains("LSEnvironment.DYLD_INSERT_LIBRARIES"));
 		assert!(script.contains("LSEnvironment.LIBDISCORD_DATA_DIR"));
 		assert!(script.contains("discordcanary"));
