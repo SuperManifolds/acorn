@@ -22,3 +22,8 @@ pub fn default_phoenix_data_dir(exe: &Path) -> Option<PathBuf> {
 pub fn build_of(exe: &Path) -> BuildInfo {
 	build_at_depth(exe, 2)
 }
+
+#[cfg(target_os = "linux")]
+pub fn is_phoenix_exe(exe: &Path) -> bool {
+	exe.file_name().is_some_and(|n| n == "discord-phoenix")
+}

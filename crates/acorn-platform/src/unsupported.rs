@@ -13,3 +13,7 @@ pub fn default_phoenix_data_dir(_exe: &Path) -> Option<PathBuf> {
 pub fn build_of(_exe: &Path) -> BuildInfo {
 	BuildInfo::default()
 }
+
+pub fn is_phoenix_exe(_exe: &Path) -> bool {
+	false
+}

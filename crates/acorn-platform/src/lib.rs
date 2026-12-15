@@ -134,6 +134,11 @@ pub fn build_of(exe: &Path) -> BuildInfo {
 	os::build_of(exe)
 }
 
+/// returns whether `exe` is a Discord Phoenix client executable on this OS.
+pub fn is_phoenix_exe(exe: &Path) -> bool {
+	os::is_phoenix_exe(exe)
+}
+
 /// returns whether a process with `pid` currently exists.
 #[cfg(unix)]
 pub fn is_process_alive(pid: u32) -> bool {
@@ -227,8 +232,35 @@ mod tests {
 			}
 		);
 		assert_eq!(
+			macos::build_of(Path::new(
+				"/Users/mary/Library/Application Support/acorn/apps/discordcanary/Discord Canary.app/Contents/MacOS/Discord Canary"
+			)),
+			BuildInfo {
+				phoenix: None,
+				channel: Some(Channel::Canary),
+			}
+		);
+		assert_eq!(
 			macos::build_of(Path::new("/Applications/Discord.app/Contents/MacOS/Discord")),
 			BuildInfo::default()
+		);
+	}
+
+	#[test]
+	fn resolves_macos_phoenix_data_dir() {
+		assert_eq!(
+			macos::default_phoenix_data_dir(Path::new(
+				"/Users/mary/Library/Application Support/discordcanary/phoenix-2.0.101605/Discord Canary.app/Contents/MacOS/Discord Canary"
+			)),
+			Some(PathBuf::from(
+				"/Users/mary/Library/Application Support/discordcanary/phoenix"
+			))
+		);
+		assert_eq!(
+			macos::default_phoenix_data_dir(Path::new(
+				"/Users/mary/Library/Application Support/discord/phoenix-2.0.101321/Discord.app/Contents/MacOS/Discord"
+			)),
+			Some(PathBuf::from("/Users/mary/Library/Application Support/discord/phoenix"))
 		);
 	}
 }
