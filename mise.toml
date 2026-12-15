@@ -21,14 +21,14 @@ run = [
 description = "Test a build in a sandbox: mise run e2e <folder of the build>. X11=1 uses X11 instead of Wayland"
 usage = 'arg "<build>" help="folder of the build"'
 depends = ["build"]
-run = "PHOENIX=$usage_build LOADER=$PWD/target/release/libacorn.so test/sandbox.sh"
+run = "PHOENIX=$usage_build test/sandbox.sh"
 
 [tasks.tour]
 description = "Click through a build to check that mock/ answers all it asks for: mise run tour <folder of the build>"
 usage = 'arg "<build>" help="folder of the build"'
 depends = ["build"]
 env = { LIMIT = "360", X11 = "1" }
-run = "PHOENIX=$usage_build LOADER=$PWD/target/release/libacorn.so test/sandbox.sh tour.ts"
+run = "PHOENIX=$usage_build test/sandbox.sh tour.ts"
 
 [tasks.play]
 description = "Open a build in a window, on the fake Discord: mise run play <folder of the build>"
@@ -36,4 +36,4 @@ usage = 'arg "<build>" help="folder of the build"'
 depends = ["build"]
 env = { LIMIT = "0" }
 raw = true
-run = "PHOENIX=$usage_build LOADER=$PWD/target/release/libacorn.so WINDOW=${WINDOW-1} test/sandbox.sh play.ts"
+run = "PHOENIX=$usage_build WINDOW=${WINDOW-1} test/sandbox.sh play.ts"

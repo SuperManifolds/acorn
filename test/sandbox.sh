@@ -9,8 +9,13 @@
 # WINDOW=1 it shows up as a window on your desktop. ALSO=<library> preloads another mod's library after libacorn.so, or
 # before it with ALSO_FIRST=1
 set -eu
-: "${PHOENIX:?folder of the Phoenix build}" "${LOADER:?libacorn.so}"
 here=$(cd "$(dirname "$0")/.." && pwd)
+if [ "$(uname -s)" = Darwin ]; then
+	: "${LOADER:=$here/target/release/libacorn.dylib}"
+	export LOADER
+	exec bash "$here/test/sandbox-macos.sh" "$@"
+fi
+: "${PHOENIX:?folder of the Phoenix build}" "${LOADER:=$here/target/release/libacorn.so}"
 node=$(dirname "$(dirname "$(readlink -f "$(command -v node)")")")
 work=$(mktemp -d "${TMPDIR:-/tmp}/acorn-test.XXXXXX")
 echo "work folder: $work"

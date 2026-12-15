@@ -13,8 +13,14 @@ import * as seed from '../mock/src/world/seed.ts';
 
 import { openUi } from './ui.ts';
 
-const { DATA, XDG_RUNTIME_DIR } = process.env as Record<string, string>;
-const discord = connectMock();
+const {
+	DATA,
+	XDG_RUNTIME_DIR,
+	CLIENT_LOG,
+	ACORN_BIN = '/acorn/target/release/acorn',
+	MOCK_URL,
+} = process.env as Record<string, string>;
+const discord = connectMock(MOCK_URL);
 
 // last observed output, included in timeout failure messages
 let last: string | undefined;
@@ -41,10 +47,12 @@ await until(
 	async () => (await discord.isConnected('me')) && (await discord.isConnected('alt')),
 );
 // without access to Phoenix the client stops at a screen that says so, and most of its UI never runs
-{
+if (process.platform === 'linux') {
 	const ui = openUi();
 	await ui.see({ role: 'landmark', name: 'Servers sidebar' }, 30_000);
 	ui.close();
+} else if (CLIENT_LOG) {
+	await until('the home screen to load', () => fs.readFileSync(CLIENT_LOG, 'utf8').includes('screen=home'));
 }
 
 // #region MCP client
@@ -69,9 +77,7 @@ interface Result {
 }
 
 const startServer = (args: string[] = []) => {
-	const child = spawn('/acorn/target/release/acorn', ['mcp', ...args], {
-		stdio: ['pipe', 'pipe', 'inherit'],
-	});
+	const child = spawn(ACORN_BIN, ['mcp', ...args], { stdio: ['pipe', 'pipe', 'inherit'] });
 	const waiting = new Map<number, (message: any) => void>();
 	const notifications: string[] = [];
 	readline.createInterface({ input: child.stdout }).on('line', (line) => {
@@ -126,7 +132,7 @@ const startServer = (args: string[] = []) => {
 // before Discord is found, only the instance tools are there, and the rest come once it is
 {
 	const dir = fs.mkdtempSync(`${XDG_RUNTIME_DIR}/empty-`);
-	const emptyStatus = spawnSync('/acorn/target/release/acorn', ['status', '--dir', dir], {
+	const emptyStatus = spawnSync(ACORN_BIN, ['status', '--dir', dir], {
 		encoding: 'utf8',
 	});
 	assert.equal(emptyStatus.status, 1);
@@ -180,7 +186,7 @@ assert.ok(altMatch, 'alt instance should be listed');
 const altId = altMatch[1];
 
 {
-	const statusOut = execFileSync('/acorn/target/release/acorn', ['status'], { encoding: 'utf8' });
+	const statusOut = execFileSync(ACORN_BIN, ['status'], { encoding: 'utf8' });
 	assert.match(statusOut, /ok\s+ready/);
 	assert.match(statusOut, new RegExp(`@me.*${seed.ME}.*, in front`));
 	assert.match(statusOut, new RegExp(`@alt.*${seed.ALT}`));
