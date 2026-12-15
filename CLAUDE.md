@@ -12,9 +12,10 @@ the goals, in order:
   helpers.
 - `crates/acorn-locate`: finds what to hook in the executable on disk (`Binary`, container parsers
   in `format/`, ISA scanners in `arch/`), for the loader and `acorn check`.
-- `crates/acorn-loader`: `libacorn` (`libacorn.so` on Linux). OS-specific entry point, memory, and
-  reactor hooks live in `platform/`; `rest/` observes accounts from gateway `IDENTIFY` frames and
-  sends GETs through Phoenix's transport, and `server.rs` serves them on a socket.
+- `crates/acorn-loader`: `libacorn` (`libacorn.so` on Linux, `libacorn.dylib` on macOS). OS-specific
+  entry point, memory, and reactor hooks live in `platform/`; `rest/` observes accounts from gateway
+  `IDENTIFY` frames and sends GETs through Phoenix's transport, and `server.rs` serves them on a
+  socket.
 - `crates/acorn-cli`: `acorn mcp`, `acorn install`, `acorn uninstall`, `acorn status`, `acorn env`,
   and `acorn check`, with OS-specific launch integration and process inspection in `platform/`.
 - `crates/acorn-mcp`: the stdio MCP server. `instances.rs` picks the account, `discord/` reads the
@@ -34,7 +35,7 @@ the goals, in order:
 ## tooling
 
 - manage runtimes and package managers (Rust, Node.js, pnpm) with mise
-- `mise run build`: `libacorn.so` and `acorn`
+- `mise run build`: `libacorn` and `acorn`
 - `mise run check`: format check, clippy, Rust tests, oxlint (which typechecks) and `mock/`'s tests
 - `mise run e2e <build folder>`: the sandbox test. run it on a Stable and a Canary build before
   calling a change to the loader done
@@ -56,7 +57,10 @@ the goals, in order:
   uses X11 for that reason.
 - to look for memory errors, run `e2e` with `MALLOC_CHECK_=3 MALLOC_PERTURB_=165` and
   `/usr/lib/libc_malloc_debug.so.0` before `libacorn.so` in `LD_PRELOAD`, in `test/inside.sh`.
-- `libacorn.so` exports `epoll_wait`, so it finds libc's with `dlsym(RTLD_NEXT)`.
+- `libacorn.so` exports `epoll_wait` on Linux (finding libc's with `dlsym(RTLD_NEXT)`);
+  `libacorn.dylib` interposes `_kevent` on macOS via `__DATA_CONST,__interpose`.
+- on macOS, `test/sandbox.sh` runs headlessly by default (suppressing notifications, Dock/tray
+  icons, focus stealing, and visible windows); pass `WINDOW=1` to show the window.
 
 ## code style
 
