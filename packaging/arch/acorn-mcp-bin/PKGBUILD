@@ -1,4 +1,4 @@
-pkgname=acorn-bin
+pkgname=acorn-mcp-bin
 pkgver=0.1.2
 pkgrel=1
 pkgdesc='Read-only MCP server and loader for Discord Phoenix (prebuilt binary)'
@@ -6,10 +6,10 @@ arch=('x86_64')
 url='https://github.com/mary-ext/acorn'
 license=('0BSD')
 depends=('glibc' 'gcc-libs' 'sqlite')
-provides=('acorn')
-conflicts=('acorn')
+provides=('acorn-mcp')
+conflicts=('acorn-mcp' 'acorn')
 options=('!strip' '!debug')
-install=acorn.install
+install=acorn-mcp.install
 source=("acorn-v$pkgver-linux-x86_64.tar.gz::$url/releases/download/v$pkgver/acorn-v$pkgver-linux-x86_64.tar.gz")
 sha256sums=('SKIP')
 

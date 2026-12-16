@@ -1,4 +1,5 @@
-pkgname=acorn
+_pkgname=acorn
+pkgname=acorn-mcp
 pkgver=0.1.2
 pkgrel=1
 pkgdesc='Read-only MCP server and loader for Discord Phoenix'
@@ -7,28 +8,29 @@ url='https://github.com/mary-ext/acorn'
 license=('0BSD')
 depends=('glibc' 'gcc-libs' 'sqlite')
 makedepends=('cargo')
+conflicts=('acorn')
 options=('!lto')
-install=acorn.install
+install=acorn-mcp.install
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
 sha256sums=('SKIP')
 
 prepare() {
-	cd "$pkgname-$pkgver"
+	cd "$_pkgname-$pkgver"
 	cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
 }
 
 build() {
-	cd "$pkgname-$pkgver"
+	cd "$_pkgname-$pkgver"
 	ACORN_LIB_DIR=/usr/lib/acorn cargo build --frozen --release
 }
 
 check() {
-	cd "$pkgname-$pkgver"
+	cd "$_pkgname-$pkgver"
 	cargo test --frozen
 }
 
 package() {
-	cd "$pkgname-$pkgver"
+	cd "$_pkgname-$pkgver"
 	install -Dm755 target/release/acorn "$pkgdir/usr/bin/acorn"
 	install -Dm755 target/release/libacorn.so "$pkgdir/usr/lib/acorn/libacorn.so"
 	install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"

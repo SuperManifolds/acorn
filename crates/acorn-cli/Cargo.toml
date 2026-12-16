@@ -20,10 +20,10 @@ anyhow.workspace = true
 tag = true
 tag-prefix = ""
 pre-release-replacements = [
-	{ file = "../../packaging/arch/acorn/PKGBUILD", search = "(?m)^pkgver=.*", replace = "pkgver={{version}}", exactly = 1 },
-	{ file = "../../packaging/arch/acorn/PKGBUILD", search = "(?m)^pkgrel=.*", replace = "pkgrel=1", exactly = 1 },
-	{ file = "../../packaging/arch/acorn/PKGBUILD", search = "(?m)^sha256sums=.*", replace = "sha256sums=('SKIP')", exactly = 1 },
-	{ file = "../../packaging/arch/acorn-bin/PKGBUILD", search = "(?m)^pkgver=.*", replace = "pkgver={{version}}", exactly = 1 },
-	{ file = "../../packaging/arch/acorn-bin/PKGBUILD", search = "(?m)^pkgrel=.*", replace = "pkgrel=1", exactly = 1 },
-	{ file = "../../packaging/arch/acorn-bin/PKGBUILD", search = "(?m)^sha256sums=.*", replace = "sha256sums=('SKIP')", exactly = 1 },
+	{ file = "../../packaging/arch/acorn-mcp/PKGBUILD", search = "(?m)^pkgver=.*", replace = "pkgver={{version}}", exactly = 1 },
+	{ file = "../../packaging/arch/acorn-mcp/PKGBUILD", search = "(?m)^pkgrel=.*", replace = "pkgrel=1", exactly = 1 },
+	{ file = "../../packaging/arch/acorn-mcp/PKGBUILD", search = "(?m)^sha256sums=.*", replace = "sha256sums=('SKIP')", exactly = 1 },
+	{ file = "../../packaging/arch/acorn-mcp-bin/PKGBUILD", search = "(?m)^pkgver=.*", replace = "pkgver={{version}}", exactly = 1 },
+	{ file = "../../packaging/arch/acorn-mcp-bin/PKGBUILD", search = "(?m)^pkgrel=.*", replace = "pkgrel=1", exactly = 1 },
+	{ file = "../../packaging/arch/acorn-mcp-bin/PKGBUILD", search = "(?m)^sha256sums=.*", replace = "sha256sums=('SKIP')", exactly = 1 },
 ]
