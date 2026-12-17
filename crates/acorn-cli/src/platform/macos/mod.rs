@@ -1,4 +1,5 @@
 mod launcher;
+mod sunbird;
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -10,10 +11,30 @@ use anyhow::{Context, Result, bail};
 use super::{InstallState, UntrackedProcess, format_shell_arg, installed_builds_in};
 use crate::library;
 use launcher::{Dirs, InstallOutcome, UninstallOutcome};
+use sunbird::{Change, Sunbird};
+
+/// the `install`/`uninstall` target for Sunbird's copy of Phoenix.
+const SUNBIRD: &str = "sunbird";
+// how `acorn install sunbird` runs from its LaunchAgent
+const AGENT_FLAG: &str = "--agent";
 
 pub fn install(args: &[String]) -> Result<ExitCode> {
 	let dirs = Dirs::from_env()?;
 	let library = library::locate()?;
+	let agent = args.iter().any(|arg| arg == AGENT_FLAG);
+	let wants_sunbird = args.iter().any(|arg| arg == SUNBIRD) || (args.is_empty() && Sunbird::find().is_some());
+	let args: Vec<_> = args
+		.iter()
+		.filter(|arg| *arg != SUNBIRD && *arg != AGENT_FLAG)
+		.cloned()
+		.collect();
+	let mut changed = false;
+	if wants_sunbird {
+		changed |= install_sunbird(&library, agent)?;
+		if args.is_empty() {
+			return Ok(ExitCode::SUCCESS);
+		}
+	}
 	let targets: Vec<(Channel, Vec<PathBuf>)> = if args.is_empty() {
 		let found: Vec<_> = Channel::ALL
 			.into_iter()
@@ -23,7 +44,9 @@ pub fn install(args: &[String]) -> Result<ExitCode> {
 			})
 			.collect();
 		if found.is_empty() {
-			bail!("no Discord Phoenix builds found in ~/Library/Application Support; use `acorn env` for manual setup");
+			bail!(
+				"no Discord Phoenix builds or Sunbird copy found in ~/Library/Application Support; use `acorn env` for manual setup"
+			);
 		}
 		found
 	} else {
@@ -35,7 +58,6 @@ pub fn install(args: &[String]) -> Result<ExitCode> {
 			.collect::<Result<Vec<_>>>()?
 	};
 
-	let mut changed = false;
 	for (channel, builds) in targets {
 		let icon = builds
 			.last()
@@ -65,13 +87,20 @@ pub fn install(args: &[String]) -> Result<ExitCode> {
 pub fn uninstall(args: &[String]) -> Result<ExitCode> {
 	let dirs = Dirs::from_env()?;
 	let explicit = !args.is_empty();
+	let mut touched = false;
+	if !explicit || args.iter().any(|arg| arg == SUNBIRD) {
+		touched |= uninstall_sunbird(explicit)?;
+	}
+	let args: Vec<_> = args.iter().filter(|arg| *arg != SUNBIRD).collect();
+	if explicit && args.is_empty() {
+		return Ok(ExitCode::SUCCESS);
+	}
 	let channels = if explicit {
 		args.iter().map(|arg| Channel::parse(arg)).collect::<Result<Vec<_>>>()?
 	} else {
 		dirs.installed_channels()
 	};
 
-	let mut touched = false;
 	for channel in channels {
 		match launcher::uninstall(&dirs, channel)? {
 			UninstallOutcome::Removed(path) => {
@@ -89,6 +118,69 @@ pub fn uninstall(args: &[String]) -> Result<ExitCode> {
 		println!("acorn is not installed in any Discord launcher app");
 	}
 	Ok(ExitCode::SUCCESS)
+}
+
+/// adds acorn to Sunbird's copy and installs the LaunchAgent that keeps it there, returning whether anything changed.
+/// from the agent, it stays quiet unless it changes the copy.
+fn install_sunbird(library: &Path, agent: bool) -> Result<bool> {
+	let Some(sunbird) = Sunbird::find() else {
+		if agent {
+			return Ok(false);
+		}
+		bail!("Sunbird hasn't made its copy of Discord yet; open Sunbird once, then run `acorn install sunbird` again");
+	};
+	let change = sunbird.add(library)?;
+	// after the change, so the agent's first run finds nothing left to do
+	if !agent {
+		sunbird::install_agent()?;
+	}
+	let app = sunbird.app().display();
+	match change {
+		Change::Changed => {
+			println!("installed  {app} (Sunbird)");
+			Ok(true)
+		}
+		Change::Unchanged => {
+			if !agent {
+				println!("unchanged  {app} (Sunbird)");
+			}
+			Ok(false)
+		}
+		Change::Deferred => {
+			if agent {
+				sunbird::notify_deferred(&sunbird);
+			} else {
+				println!("waiting    {app} (Sunbird): quit Discord and acorn is added within a minute");
+			}
+			Ok(false)
+		}
+	}
+}
+
+/// removes the LaunchAgent and takes acorn out of Sunbird's copy, returning whether there was anything to do.
+fn uninstall_sunbird(explicit: bool) -> Result<bool> {
+	let had_agent = sunbird::remove_agent()?;
+	let Some(sunbird) = Sunbird::find() else {
+		if had_agent {
+			println!("removed    acorn's Sunbird LaunchAgent");
+		}
+		return Ok(had_agent || explicit);
+	};
+	let app = sunbird.app().display();
+	let Some(library) = sunbird.acorn_library() else {
+		if had_agent || explicit {
+			println!("skipped    {app} (acorn not installed)");
+		}
+		return Ok(had_agent || explicit);
+	};
+	match sunbird.remove(&library)? {
+		Change::Changed => println!("removed    {app} (Sunbird)"),
+		Change::Unchanged => println!("skipped    {app} (acorn not installed)"),
+		Change::Deferred => {
+			println!("waiting    {app} (Sunbird): quit Discord, then run `acorn uninstall sunbird` again");
+		}
+	}
+	Ok(true)
 }
 
 pub fn print_env() -> Result<ExitCode> {
@@ -149,6 +241,18 @@ pub fn inspect_install(channel: Option<Channel>) -> Option<InstallState> {
 		if lib.is_file() {
 			state.installed.push(entry);
 			state.installed_channels.push(ch);
+		} else {
+			state.missing_libs.push((entry, lib));
+		}
+	}
+	if let Some(sunbird) = Sunbird::find()
+		&& let Some(lib) = sunbird.acorn_library()
+	{
+		let entry = sunbird.app().to_path_buf();
+		if lib.is_file() {
+			state.installed.push(entry);
+			// Sunbird's processes carry no channel in their path, and status only asks whether some install covers them
+			state.installed_channels.push(Channel::Stable);
 		} else {
 			state.missing_libs.push((entry, lib));
 		}

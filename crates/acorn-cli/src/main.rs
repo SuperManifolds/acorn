@@ -20,8 +20,10 @@ use anyhow::{Context, Result, bail};
 const USAGE: &str = "\
 usage:
   acorn mcp [options]                     serve a read-only stdio MCP for Discord
-  acorn install [stable|ptb|canary...]    configure Discord to load acorn (default: all installed)
-  acorn uninstall [stable|ptb|canary...]  remove acorn from Discord launch configuration (default: all configured)
+  acorn install [stable|ptb|canary|sunbird...]
+                                          configure Discord to load acorn (default: all installed)
+  acorn uninstall [stable|ptb|canary|sunbird...]
+                                          remove acorn from Discord launch configuration (default: all configured)
   acorn status [options]                  check for running Discord instances with acorn loaded
   acorn env                               print the preload setting for manual setup
   acorn check [executable...]             test whether acorn can hook these builds (default: all installed)

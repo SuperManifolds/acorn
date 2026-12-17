@@ -26,6 +26,21 @@ swaps `SendFuture::poll` and `SocketSink::start_send` vtable slots.
   vtable check and fails the request). a plugin watching responses leaves an entry in Sunbird's
   in-flight map because acorn skips Sunbird's `poll`; Sunbird prunes entries older than 60 s once
   more than 64 accumulate.
+- **installing on macOS:** Sunbird runs its own ad-hoc-signed copy of Phoenix
+  (`~/Library/Application Support/Sunbird/Sunbird.app`, sometimes a symlink into another folder),
+  which loads `libphoenix.dylib` through `LSEnvironment.DYLD_INSERT_LIBRARIES`. `acorn install
+  sunbird` (or plain `acorn install` when Sunbird is there) appends `libacorn.dylib` to that list:
+  - it clones the copy, edits the clone's `Info.plist`, signs it ad hoc as Sunbird does, and
+    renames it into place, holding Sunbird's `rebuild.lock`. Sunbird only rebuilds when Phoenix's
+    executable changes or the copy isn't signed ad hoc, so the change lasts until Phoenix updates.
+  - Discord starts its helpers from inside the bundle, so the copy is never swapped while Discord
+    runs from it (checked again after signing, right before the rename).
+  - Launch Services caches `LSEnvironment` per registered path, so both the copy and the path
+    Sunbird opens are registered again.
+  - the LaunchAgent `dev.acorn.sunbird` runs `acorn install sunbird --agent` every 30 s to add acorn
+    back after Sunbird rebuilds the copy. while Discord runs it only posts a notification (once per
+    rebuild), so the first launch after a Phoenix update runs without acorn.
+  - `acorn uninstall sunbird` removes the agent and takes acorn out of the list.
 
 ## Phoecord
 
