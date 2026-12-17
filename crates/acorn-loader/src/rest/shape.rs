@@ -29,6 +29,9 @@ pub struct Shape {
 	/// `table_size - 1` mask stored by some `http` crate versions
 	pub mask: Option<usize>,
 	pub url: usize,
+	/// a bitwise copy of the URL `String` that some builds leave beside the request; it owns nothing, and acorn
+	/// writes its own URL there too so the copy never points at a freed buffer
+	pub url_copy: Option<usize>,
 	pub method: usize,
 	/// body enum discriminant word (immediately preceding the payload)
 	pub body: usize,
@@ -226,6 +229,7 @@ impl Shape {
 		let (Some(headers), Some(url)) = (everywhere(Kind::Headers), everywhere(Kind::Url)) else {
 			bail!("their headers or URL move around");
 		};
+		let url_copy = copy_of(samples.iter().map(|sample| sample.words.as_slice()), url, STRING_WORDS);
 		let Some(table) = everywhere(Kind::HeaderTable) else {
 			bail!("their headers have no table");
 		};
@@ -280,6 +284,7 @@ impl Shape {
 			table,
 			mask,
 			url,
+			url_copy,
 			method,
 			body,
 			no_body,
@@ -344,11 +349,12 @@ impl Shape {
 	}
 
 	/// returns word ranges overwritten by acorn or unused in a bodyless GET.
-	fn fields(&self) -> [Range<usize>; 7] {
+	fn fields(&self) -> [Range<usize>; 8] {
 		// largest body enum variant including its discriminant
 		const BODY_WORDS: usize = 7;
 
 		[
+			self.url_copy.map_or(0..0, |at| at..at + STRING_WORDS),
 			self.headers..self.headers + List::WORDS,
 			self.table..self.table + 2,
 			self.url..self.url + STRING_WORDS,
@@ -368,6 +374,17 @@ impl Shape {
 	}
 }
 
+/// returns the first offset outside `field` whose `len` words equal `field`'s in every sample.
+fn copy_of<'a>(samples: impl Iterator<Item = &'a [usize]> + Clone, field: usize, len: usize) -> Option<usize> {
+	(0..=WORDS - len).find(|&at| {
+		at.abs_diff(field) >= len
+			&& samples.clone().all(|words| {
+				words[at..at + len] == words[field..field + len]
+					&& words[field..field + len].iter().any(|&word| word != 0)
+			})
+	})
+}
+
 /// returns a per-word mask of offsets that are zero in >90% of `samples`.
 pub fn usually_empty(samples: &[Sample]) -> Vec<bool> {
 	(0..WORDS)
@@ -384,6 +401,23 @@ mod tests {
 		let id = decode_base64("MTQwMDAwMDAwMDAwMDAwMDAwMQ");
 		assert_eq!(id.as_deref(), Some(&b"1400000000000000001"[..]));
 		assert_eq!(decode_base64("mfa!"), None);
+	}
+
+	#[test]
+	fn finds_a_bitwise_copy_of_a_field() {
+		let sample = |url: [usize; 3]| {
+			let mut words = vec![0; WORDS];
+			words[22..25].copy_from_slice(&url);
+			words[56..59].copy_from_slice(&url);
+			words[40] = url[1];
+			words
+		};
+		let samples = [sample([0x3d, 0x7000, 0x3d]), sample([0x22, 0x8000, 0x22])];
+		assert_eq!(copy_of(samples.iter().map(Vec::as_slice), 22, 3), Some(56));
+
+		let mut moved = samples.clone();
+		moved[1][56] = 0;
+		assert_eq!(copy_of(moved.iter().map(Vec::as_slice), 22, 3), None);
 	}
 
 	#[test]

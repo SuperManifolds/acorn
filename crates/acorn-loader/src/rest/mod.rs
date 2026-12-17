@@ -630,6 +630,9 @@ fn dispatch(ask: &Ask) -> Result<Future> {
 		words[mask] = table[1] - 1;
 	}
 	types::put::<_, { types::STRING_WORDS }>(&mut words[shape.url..], url);
+	if let Some(copy) = shape.url_copy {
+		words.copy_within(shape.url..shape.url + types::STRING_WORDS, copy);
+	}
 	words[shape.route..][..2].copy_from_slice(&types::raw_arc_str(&route_of(&ask.path)));
 	words[shape.policy] = types::raw_arc(Arc::new(()));
 	if let Some(sequence) = shape.sequence {

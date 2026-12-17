@@ -54,6 +54,11 @@ verified against Stable (2.0.101321) and Canary (2.0.101605–2.0.101718) binari
     DELETE=4, PATCH=8), body enum, `Arc<str>` route template (`/channels/:id/messages`)
   - stateless redirect policy `Arc<dyn Fn>` (vtable `[0, 0, 1, fn]`), monotonic request sequence,
     and per-account ID word
+  - on the standalone macOS `Discord Phoenix.app` (`0.1.0`, build 2498, run through Sunbird),
+    words 56-58 hold a bitwise copy of the URL `String` (same capacity, pointer and length) in
+    every request: a moved-from value beside the request that owns nothing. `shape.rs` records it
+    as `url_copy`, and acorn writes its own URL there too so the copy never points at a freed
+    buffer
 - every authenticated request shares the same base headers (including `authorization`,
   `x-super-properties`, and fixed `referer: https://discord.com/channels/@me`). intersecting two
   plain GETs filters out per-request headers (`x-context-properties`, `x-science-test`, etc.).
